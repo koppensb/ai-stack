@@ -144,11 +144,37 @@ workflow. Seed widgets randomize by default; retain a seed for comparisons.
 ### Grafana dashboard JSON
 
 Grafana provisions [pecastro’s llama.cpp Monitoring dashboard](https://github.com/pecastro/grafana-dashboards/blob/1ef8b9424a37bcb69f82a48eb87d789e3c4a3678/prometheus/llamacpp-monitoring.json)
-from `config/grafana/provisioning/dashboards/files/llamacpp-monitoring.json` with UID `llamacpp-monitoring`. The vendored JSON matches the linked revision
+from `config/grafana/provisioning/dashboards/files/llamacpp-monitoring.json` with UID `llamacpp-monitoring`. The JSON is adapted from the linked revision
 and uses its Prometheus datasource variable. Prometheus discovers loaded models
 on the main router. Panels may be empty when no models are loaded. Some upstream
 overview queries use unqualified `on()` vector matching and can fail when
 multiple models are scraped at once.
+
+The dashboard refreshes every 2 seconds, matching the Prometheus scrape interval.
+The live generation stat sums `ai_llama_slot_generation_tokens_per_second`;
+the generation chart shows each model/slot separately. The coordinator reuses its
+authenticated `/slots?model=...&autoload=false` activity checks for every loaded
+main-router model, normally every `VRAM_CHECK_INTERVAL=1` second. It computes
+the increase in `next_token.n_decoded` divided by monotonic elapsed time, only
+while the slot retains the same `id_task`. This measures ongoing generation,
+not the lifetime-average throughput of a completed request. The log's `tg_3s`
+uses a different window, so its values need not match exactly.
+
+Idle slots report zero. A new task, a counter reset, or missing token fields
+produces an unavailable sample until a valid interval exists. Failed slot reads
+remove that model's live series; samples older than `max(10 seconds, 5 *
+VRAM_CHECK_INTERVAL)` become NaN. No model loaded means no live series. Prompt
+text, generated text and task IDs are never exported. Requests that start and
+finish between polls can be missed; retain the native counters for accounting.
+Only the main router is included, not `llama-cpp-small`. Polling and scrape/render
+timing introduce a few seconds of delay, so this is not instantaneous telemetry.
+
+To deploy this change without rebuilding inference images, copy the updated
+coordinator Python file and dashboard JSON to their matching paths under
+`/opt/ai-stack/config`, then run `sudo docker compose restart
+llama-metrics-discovery` from `/opt/ai-stack`. Grafana rereads the provisioned JSON
+within 30 seconds; reload the browser dashboard and select the 2-second refresh
+if its URL still overrides the interval. No image-lock change is needed.
 
 On an existing deployment, `--update-files` moves the retired dashboard file
 to the installer backup outside the provider directory. Grafana deletes the

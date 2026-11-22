@@ -240,6 +240,9 @@ class ControlPlane:
         self.probe = VramProbe()
         self.lock = threading.Lock()
         self.models: List[Dict[str, Any]] = []
+        # Task identities stay internal; only model/slot labels are exported.
+        self.generation_samples: Dict[str, Dict[int, Tuple[int, int, float]]] = {}
+        self.generation_rates: Dict[str, Tuple[float, Dict[int, float]]] = {}
         # Wall-clock timestamps are exported; monotonic clocks govern durations
         # so time synchronization cannot bypass cooldowns or delay cleanup.
         self.last_success = 0.0
@@ -275,6 +278,10 @@ class ControlPlane:
         loading = any(self.model_status(model) in {"loading", "pending"} for model in models)
         with self.lock:
             self.models, self.last_success, self.last_error = models, time.time(), ""
+            loaded = {str(model["id"]) for model in models
+                      if model.get("id") and self.model_status(model) == "loaded"}
+            self.generation_rates = {key: value for key, value in self.generation_rates.items() if key in loaded}
+            self.generation_samples = {key: value for key, value in self.generation_samples.items() if key in loaded}
         return models, loading
 
     @staticmethod
@@ -295,23 +302,72 @@ class ControlPlane:
     def llama_demand(self, models: List[Dict[str, Any]], loading: bool) -> bool:
         if loading:
             return True
+        demand = False
         for model in models:
             if self.model_status(model) != "loaded" or not model.get("id"):
                 continue
-            if not self.llama_model_idle(str(model["id"])):
-                return True
-        return False
+            # Sample every loaded model, even after finding an active one.
+            if not self.llama_model_idle(str(model["id"]), observe_generation=True):
+                demand = True
+        return demand
 
-    def llama_model_idle(self, model_id: str) -> bool:
+    def observe_generation(self, model_id: str, slots: List[Dict[str, Any]]) -> None:
+        """Estimate live tokens/s from consecutive observations of the same task.
+
+        Idle slots report zero. New tasks, counter resets and missing fields report
+        NaN until two valid samples exist; never turn old task totals into spikes.
+        Requests completed entirely between polls are not measured by this gauge.
+        """
+        now = time.monotonic()
+        previous = self.generation_samples.get(model_id, {})
+        samples = {}
+        rates = {}
+        for slot in slots:
+            slot_id = slot.get("id")
+            if type(slot_id) is not int or slot_id < 0 or slot_id in rates:
+                # Invalid identifiers would hide slots or create duplicate series.
+                self.generation_samples.pop(model_id, None)
+                with self.lock:
+                    self.generation_rates.pop(model_id, None)
+                return
+            rates[slot_id] = 0.0 if not self.slot_active(slot) else float("nan")
+            if not self.slot_active(slot):
+                continue
+            token = slot.get("next_token")
+            # llama.cpp versions expose either an object or a one-element array.
+            if isinstance(token, list):
+                token = token[0] if len(token) == 1 else None
+            count = token.get("n_decoded") if isinstance(token, dict) else None
+            task = slot.get("id_task")
+            if type(count) is not int or count < 0 or type(task) is not int or task < 0:
+                continue
+            samples[slot_id] = (task, count, now)
+            old = previous.get(slot_id)
+            if old and old[0] == task and count >= old[1] and 0 < now - old[2] <= max(10.0, CHECK_INTERVAL * 5):
+                rates[slot_id] = (count - old[1]) / (now - old[2])
+        self.generation_samples[model_id] = samples
+        with self.lock:
+            self.generation_rates[model_id] = (now, rates)
+
+    def llama_model_idle(self, model_id: str, observe_generation: bool = False) -> bool:
         query = urlencode({"model": model_id, "autoload": "false"})
-        status, slots = http_json("GET", LLAMA_BASE_URL + "/slots?" + query, authenticated=True)
-        if isinstance(slots, dict):
-            slots = slots.get("slots")
-        # Never infer inactivity from missing, empty or malformed slot data.
-        if (status != 200 or not isinstance(slots, list) or not slots
-                or any(not isinstance(slot, dict)
-                       or not isinstance(slot.get("is_processing"), bool) for slot in slots)):
-            raise RuntimeError("llama.cpp /slots unavailable or invalid (HTTP {})".format(status))
+        try:
+            status, slots = http_json("GET", LLAMA_BASE_URL + "/slots?" + query, authenticated=True)
+            if isinstance(slots, dict):
+                slots = slots.get("slots")
+            # Never infer inactivity from missing, empty or malformed slot data.
+            if (status != 200 or not isinstance(slots, list) or not slots
+                    or any(not isinstance(slot, dict)
+                           or not isinstance(slot.get("is_processing"), bool) for slot in slots)):
+                raise RuntimeError("llama.cpp /slots unavailable or invalid (HTTP {})".format(status))
+        except (OSError, ValueError, RuntimeError, URLError):
+            if observe_generation:
+                self.generation_samples.pop(model_id, None)
+                with self.lock:
+                    self.generation_rates.pop(model_id, None)
+            raise
+        if observe_generation:
+            self.observe_generation(model_id, slots)
         return all(not slot["is_processing"] and not self.slot_active(slot) for slot in slots)
 
     def release_llama_for_comfyui(self, models: List[Dict[str, Any]]) -> None:
@@ -509,6 +565,7 @@ class ControlPlane:
         # This endpoint never calls downstream services or loads a model.
         with self.lock:
             last_loop, last_success = self.last_loop, self.last_success
+            generation_rates = dict(self.generation_rates)
         now = time.time()
         values = {
             "ai_control_plane_loop_healthy": int(bool(last_loop) and now - last_loop <= max(10.0, CHECK_INTERVAL * 5)),
@@ -518,6 +575,17 @@ class ControlPlane:
         lines = []
         for name, value in values.items():
             lines.extend(["# TYPE {} gauge".format(name), "{} {}".format(name, value)])
+        metric = "ai_llama_slot_generation_tokens_per_second"
+        lines.extend(["# HELP {} Live token-count delta per second; NaN means no valid interval.".format(metric),
+                      "# TYPE {} gauge".format(metric)])
+        monotonic_now = time.monotonic()
+        for model_id, (sampled_at, rates) in generation_rates.items():
+            # Prometheus labels require escaping backslashes, quotes and newlines.
+            label = model_id.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+            stale = monotonic_now - sampled_at > max(10.0, CHECK_INTERVAL * 5)
+            for slot_id, rate in rates.items():
+                value = "NaN" if stale or rate != rate else str(rate)
+                lines.append('{}{{llama_model_id="{}",slot="{}"}} {}'.format(metric, label, slot_id, value))
         for name, value in self.stats.items():
             metric = "ai_control_plane_{}_total".format(name)
             lines.extend(["# TYPE {} counter".format(metric), "{} {}".format(metric, value)])
