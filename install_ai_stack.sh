@@ -11,6 +11,7 @@ TARGET=/opt/ai-stack
 HOST_NAME=
 GFX=
 LLAMA_REF=
+LLAMA_BACKEND=
 SMALL_DEVICE=
 WAIT_SECONDS=1800
 START=1
@@ -26,6 +27,7 @@ sudo bash install_ai_stack.sh --host ai.example.local [options]
                      Optional for an existing installation
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
   --llama-ref REF     llama.cpp commit/tag; otherwise existing value or master
+  --llama-backend rocm|vulkan  GPU backend for llama.cpp (default: rocm; ComfyUI uses ROCm)
   --small-device cpu|gpu  Select Small model device explicitly (also unattended)
   --wait SECONDS      Service readiness timeout (default: 1800)
   --no-start          Configure, build and download models without starting the stack
@@ -55,11 +57,12 @@ while (($#)); do
     --no-start) START=0; shift ;;
     --update-files) UPDATE_FILES=1; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
-    --source|--host|--gfx|--llama-ref|--wait|--gpu-driver-series|--small-device)
+    --source|--host|--gfx|--llama-ref|--llama-backend|--wait|--gpu-driver-series|--small-device)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
         --source) SOURCE=$2 ;; --host) HOST_NAME=$2 ;; --gfx) GFX=$2 ;;
         --small-device) SMALL_DEVICE=$2 ;;
+        --llama-backend) LLAMA_BACKEND=$2 ;;
         --llama-ref) LLAMA_REF=$2 ;; --wait) WAIT_SECONDS=$2 ;;
         --gpu-driver-series) GPU_DRIVER_SERIES_OVERRIDE=$2 ;;
       esac
@@ -71,6 +74,7 @@ done
 [[ -z "$GFX" || "$GFX" =~ ^gfx[0-9a-f]+$ ]] || die 'Invalid GPU target.'
 [[ -z "$LLAMA_REF" || "$LLAMA_REF" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || die 'Invalid llama.cpp reference.'
 [[ -z "$SMALL_DEVICE" || "$SMALL_DEVICE" == cpu || "$SMALL_DEVICE" == gpu ]] || die '--small-device must be cpu or gpu.'
+[[ -z "$LLAMA_BACKEND" || "$LLAMA_BACKEND" == rocm || "$LLAMA_BACKEND" == vulkan ]] || die '--llama-backend must be rocm or vulkan.'
 [[ $EUID == 0 ]] || die 'Please run with sudo bash.'
 [[ $(uname -s) == Linux && -r /etc/os-release ]] || die 'Ubuntu is required.'
 # Only operating system metadata is sourced as shell code, never .env.
@@ -197,6 +201,7 @@ compose() {
 export AI_INSTALL_SOURCE="$SOURCE"
 export AI_INSTALL_NON_INTERACTIVE="$NON_INTERACTIVE"
 export AI_INSTALL_SMALL_DEVICE="$SMALL_DEVICE"
+export AI_INSTALL_LLAMA_BACKEND="$LLAMA_BACKEND"
 export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX" AI_INSTALL_REF="$LLAMA_REF"
 python3 "$SOURCE/scripts/configure_install.py"
 
@@ -225,7 +230,14 @@ find config/grafana -type d -exec chmod 0755 {} +
 find config/grafana -type f -exec chmod 0644 {} +
 compose config --quiet
 
-log "Building ROCm images (GPU: $GFX); the initial build may take a long time"
+# Read the effective target after the configuration helper has applied any interactive choice.
+llama_target=$(compose config --format json llama-cpp | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["llama-cpp"]["build"]["target"])')
+case "$llama_target" in
+  gpu-rocm) device_pattern='(ROCm|HIP)' ;;
+  gpu-vulkan) device_pattern='Vulkan' ;;
+  *) die "Unsupported llama.cpp build target: $llama_target" ;;
+esac
+log "Building llama.cpp ($llama_target) and ComfyUI (ROCm) for $GFX"
 compose build llama-cpp comfyui
 log 'Building the Small image for the selected CPU or GPU profile'
 compose build llama-cpp-small
@@ -252,18 +264,18 @@ docker image pull -- "$terminal_worker_image"
 log 'Checking browser compatibility, sandbox and egress in a disposable project'
 # This also runs with --no-start: only disposable check containers are started.
 python3 "$SOURCE/scripts/verify_playwright.py" --root "$TARGET"
-python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET"
-AI_USE_IMAGE_LOCK=1
-
-log 'Checking GPU computation in the built ROCm container'
-compose run --rm --no-deps -T --entrypoint python3 comfyui - < "$SOURCE/scripts/verify_gpu_compute.py"
+log 'Checking GPU computation in the ComfyUI ROCm container'
+compose run --rm --no-deps --pull never -T --entrypoint python3 comfyui - < "$SOURCE/scripts/verify_gpu_compute.py"
 log 'Checking GPU visibility in the built llama.cpp runtime'
-if ! LLAMA_DEVICES=$(compose run --rm --no-deps -T --entrypoint llama-server llama-cpp --list-devices 2>&1); then
+if ! LLAMA_DEVICES=$(compose run --rm --no-deps --pull never -T --entrypoint llama-server llama-cpp --list-devices 2>&1); then
   printf '%s\n' "$LLAMA_DEVICES" >&2
   die 'The llama.cpp GPU runtime check failed.'
 fi
 printf '%s\n' "$LLAMA_DEVICES"
-printf '%s\n' "$LLAMA_DEVICES" | grep -Eq '^[[:space:]]*(ROCm|HIP)[0-9]+:' || die 'llama.cpp did not list a ROCm GPU device.'
+grep -Eq "^[[:space:]]*${device_pattern}[0-9]+:" <<< "$LLAMA_DEVICES" || die "llama.cpp did not list a GPU for $llama_target."
+# Publish the new boot images only after the selected backend passes its check.
+python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET"
+AI_USE_IMAGE_LOCK=1
 
 # Prefetch is intentionally before service startup: readiness should not wait on
 # multi-gigabyte model downloads. This step still runs with --no-start.

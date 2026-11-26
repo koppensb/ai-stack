@@ -20,32 +20,36 @@ except ValueError:
     if len(host) > 253 or not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', p) for p in host.split('.')):
         raise SystemExit('Invalid DNS name for --host.')
     san = 'DNS:' + host
-def choose_small_device(saved):
-    requested = os.environ.get('AI_INSTALL_SMALL_DEVICE', '')
+
+
+def choose_setting(label, choices, saved_key, option, requested):
+    """Apply an explicit option, otherwise prompt or retain the Compose-resolved value."""
+    allowed = ' or '.join(choices)
+    saved = values[saved_key]
     if requested:
-        if requested not in ('cpu', 'gpu'):
-            raise SystemExit('--small-device must be cpu or gpu.')
-        print(f'Small model device: {requested} (explicit installer option).')
+        if requested not in choices:
+            raise SystemExit(f'{option} must be {allowed}.')
+        print(f'{label}: {requested} (explicit installer option).')
         return requested
-    if saved not in ('cpu', 'gpu'):
-        raise SystemExit('Set LLAMA_CPP_SMALL_DEVICE to cpu or gpu in /opt/ai-stack/.env.')
+    if saved not in choices:
+        raise SystemExit(f'Set {saved_key} to {allowed} in {path}, or pass {option}.')
     if os.environ.get('AI_INSTALL_NON_INTERACTIVE') == '1':
-        print(f'Small model device: {saved} (non-interactive; use --small-device cpu or --small-device gpu to change it).')
+        print(f'{label}: {saved} (non-interactive; use {option} to change it).')
         return saved
     try:
         with open('/dev/tty', 'r') as terminal_in, open('/dev/tty', 'w') as terminal_out:
             while True:
-                print(f'Run the Small model on cpu or gpu [{saved}]? ',
+                print(f'{label}, {allowed} [{saved}]? ',
                       end='', file=terminal_out, flush=True)
                 answer = terminal_in.readline()
                 if not answer:
                     raise EOFError
                 choice = answer.strip().lower() or saved
-                if choice in ('cpu', 'gpu'):
+                if choice in choices:
                     return choice
-                print('Enter cpu or gpu.', file=terminal_out, flush=True)
+                print(f'Enter {allowed}.', file=terminal_out, flush=True)
     except (OSError, EOFError):
-        raise SystemExit('A terminal is required to choose the Small model device. Use --non-interactive for unattended installation.')
+        raise SystemExit(f'A terminal is required to choose {saved_key}. Use --non-interactive for unattended installation.')
 
 
 def big_context_settings(settings, original_env, small_device):
@@ -62,7 +66,10 @@ def big_context_settings(settings, original_env, small_device):
     return {'LLAMA_CPP_BASE_CTX_SIZE': base, 'LLAMA_CPP_CTX_SIZE': str(effective)}
 
 
-small_device = choose_small_device(values['LLAMA_CPP_SMALL_DEVICE'])
+llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
+                               '--llama-backend', os.environ.get('AI_INSTALL_LLAMA_BACKEND', ''))
+small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
+                              '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
 context_settings = big_context_settings(values, original, small_device)
 
 
@@ -130,6 +137,7 @@ updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
            'LLAMA_CPP_SMALL_DEVICE': small_device,
+           'LLAMA_CPP_BACKEND': llama_backend,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
 # Enable prompt generation when introducing the dedicated image-prompt service.

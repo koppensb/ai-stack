@@ -11,7 +11,7 @@ running deployment's saved settings.
 | --- | --- | --- |
 | `.env.example` / deployed `.env` | Deployment paths, credentials, image references, resource limits and service options | Recreate affected containers; rebuild for build arguments |
 | `docker-compose.yml` | Networks, mounts, service arguments, environment mappings and health checks | Recreate affected containers |
-| `llama_cpp_rocm.dockerfile` | ROCm and native CPU builds of the llama.cpp server/downloader | Rebuild the affected image and recreate its service |
+| `llama_cpp_rocm.dockerfile` | ROCm, Vulkan and native CPU builds of the llama.cpp server/downloader | Rebuild the affected image and recreate its service |
 | `comfyui_rocm.dockerfile` | Latest stable ComfyUI, GGUF nodes and completion-time VRAM cleanup patch | Rebuild image and recreate ComfyUI |
 | `playwright.dockerfile`, `config/playwright/` | Remote Chromium server, launch policy, seccomp profile and sandbox health check | Derive build inputs, rebuild and recreate browser |
 | `config/web-egress/proxy.py` | Public-only HTTP/HTTPS proxy for browser traffic | Recreate proxy |
@@ -215,7 +215,11 @@ review:
   the baseline when Small uses GPU. Existing deployments retain their current
   context as the initial baseline. Repeated updates do not accumulate additions.
   This is the shared KV context budget across the main router's slots.
-- `LLAMA_CPP_SMALL_DEVICE=gpu` uses ROCm, the shared `LLAMA_CPP_GPU_LAYERS`
+- `LLAMA_CPP_BACKEND` selects `rocm` (default for existing and new installations)
+  or `vulkan` for Big and GPU-mode Small. The Vulkan image includes the Mesa
+  Radeon driver. Use the installer's `--llama-backend` option to switch,
+  rebuild, refresh the image lock and recreate the services.
+- `LLAMA_CPP_SMALL_DEVICE=gpu` uses the selected backend, the shared `LLAMA_CPP_GPU_LAYERS`
   and `LLAMA_CPP_BATCH_SIZE`, a q8_0 KV cache, and Flash Attention.
 - `LLAMA_CPP_SMALL_DEVICE=cpu` builds a ROCm-free llama.cpp image with native CPU
   instructions and OpenBLAS. It disables GPU offloading, uses an f16 KV cache

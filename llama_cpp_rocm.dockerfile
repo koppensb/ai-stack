@@ -1,5 +1,4 @@
-# Build on the inference host so native CPU flags match its exposed instruction set.
-FROM ubuntu:26.04 AS cpu
+FROM ubuntu:26.04 AS ubuntu-build
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG LLAMA_CPP_REF=master
@@ -9,17 +8,30 @@ RUN apt-get update \
         build-essential \
         ca-certificates \
         cmake \
+        curl \
         git \
         libcurl4-openssl-dev \
-        libopenblas-dev \
         ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /opt
+ENV PATH=/opt/llama.cpp/build/bin:${PATH} \
+    LD_LIBRARY_PATH=/opt/llama.cpp/build/bin
+WORKDIR /models
+VOLUME ["/models"]
+EXPOSE 8000
+ENTRYPOINT ["llama-server"]
+CMD ["--host", "0.0.0.0", "--port", "8000"]
 
-RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git \
-    && cd llama.cpp \
-    && git checkout "${LLAMA_CPP_REF}" \
+RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git /opt/llama.cpp \
+    && git -C /opt/llama.cpp checkout "${LLAMA_CPP_REF}"
+
+# Build on the inference host so native CPU flags match its exposed instruction set.
+FROM ubuntu-build AS cpu
+ENV LLAMA_CPP_BUILD_DEVICE=cpu
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libopenblas-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN cd /opt/llama.cpp \
     && cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DGGML_HIP=OFF \
@@ -35,17 +47,30 @@ RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git \
     && build/bin/llama download --help >/dev/null \
     && build/bin/llama-server --list-devices >/dev/null
 
-ENV PATH=/opt/llama.cpp/build/bin:${PATH} \
-    LD_LIBRARY_PATH=/opt/llama.cpp/build/bin \
-    LLAMA_CPP_BUILD_DEVICE=cpu
+# Compose selects Small by device and GPU backend. Both CPU targets reuse one image.
+FROM cpu AS cpu-rocm
+FROM cpu AS cpu-vulkan
 
-WORKDIR /models
-VOLUME ["/models"]
-
-EXPOSE 8000
-
-ENTRYPOINT ["llama-server"]
-CMD ["--host", "0.0.0.0", "--port", "8000"]
+FROM ubuntu-build AS gpu-vulkan
+# Only enumerate hardware via RADV, so a software rasterizer cannot pass the GPU check.
+ENV VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends glslc libvulkan-dev mesa-vulkan-drivers spirv-headers \
+    && rm -rf /var/lib/apt/lists/* \
+    && test -s "${VK_DRIVER_FILES}"
+RUN cd /opt/llama.cpp \
+    && cmake -S . -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DGGML_VULKAN=ON \
+        -DGGML_NATIVE=OFF \
+        -DLLAMA_CURL=ON \
+        -DLLAMA_BUILD_TESTS=OFF \
+        -DLLAMA_BUILD_APP=ON \
+        -DLLAMA_BUILD_TOOLS=ON \
+        -DLLAMA_BUILD_EXAMPLES=ON \
+    && cmake --build build --config Release --parallel "$(nproc)" \
+    && test -x build/bin/llama-server \
+    && build/bin/llama download --help >/dev/null
 
 FROM rocm/dev-ubuntu-26.04:latest AS gpu
 
@@ -107,3 +132,6 @@ EXPOSE 8000
 
 ENTRYPOINT ["llama-server"]
 CMD ["--host", "0.0.0.0", "--port", "8000"]
+
+# Keep the original gpu target and the default Dockerfile output compatible.
+FROM gpu AS gpu-rocm

@@ -71,10 +71,11 @@ services:
     build: &llama-build
       context: .
       dockerfile: llama_cpp_rocm.dockerfile
+      target: gpu-${LLAMA_CPP_BACKEND-rocm}
       args:
         ROCM_GFX_TARGETS: ${ROCM_GFX_TARGETS:?Set ROCM_GFX_TARGETS in .env (see .env.example)}
         LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF in .env (see .env.example)}
-    image: llama_cpp_rocm:latest
+    image: llama_cpp_${LLAMA_CPP_BACKEND-rocm}:latest
     container_name: llama-cpp
     restart: unless-stopped
     runtime: amd
@@ -159,13 +160,12 @@ services:
       start_period: ${LLAMA_CPP_HEALTH_START_PERIOD:?Set LLAMA_CPP_HEALTH_START_PERIOD in .env (see .env.example)}
       start_interval: 30s
 
-  # Separate prompt/task router sharing the model cache and ROCm image.
-  # It currently inherits GPU offloading; it is not configured as CPU-only.
+  # Small uses the selected GPU backend or the independent native CPU build.
   llama-cpp-small:
     build:
       <<: *llama-build
-      target: ${LLAMA_CPP_SMALL_DEVICE-gpu}
-    image: llama_cpp_small:${LLAMA_CPP_SMALL_DEVICE-gpu}
+      target: ${LLAMA_CPP_SMALL_DEVICE-gpu}-${LLAMA_CPP_BACKEND-rocm}
+    image: llama_cpp_small:${LLAMA_CPP_SMALL_DEVICE-gpu}-${LLAMA_CPP_BACKEND-rocm}
     runtime: amd
     shm_size: ${LLAMA_CPP_SMALL_SHM_SIZE:?Set LLAMA_CPP_SMALL_SHM_SIZE in .env (see .env.example)}
     networks:

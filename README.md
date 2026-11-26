@@ -306,8 +306,9 @@ sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50
 Replace the IP address with the Ubuntu VM's IP or DNS name. The installer uses
 its own directory as the source and deploys to `/opt/ai-stack`. It installs
 Docker, Compose, Buildx and AMD Container Toolkit, creates credentials and TLS,
-builds both ROCm images, downloads every chat preset and all three Qwen image
-assets, checks startup and enables systemd autostart.
+builds llama.cpp with the selected GPU backend and ComfyUI with ROCm, downloads
+every chat preset and all three Qwen image assets, checks startup and enables
+systemd autostart.
 Only files listed in `scripts/deployment_files.txt` are copied into `/opt/ai-stack`.
 Installer scripts, setup helpers, templates and documentation stay in the
 source tree. Runtime Python programs remain installed because services need them.
@@ -712,14 +713,16 @@ sudo setfacl -m u:65534:r config/llama-cpp/api-key.txt
 sudo chmod 600 config/nginx/certs/nginx.key
 ```
 
-## 5. Build the ROCm Images
+## 5. Build the application images
 
 `llama-cpp`, `comfyui`, `openwebui` and `playwright` have Compose build definitions.
 Open WebUI uses a Docker Hub base image plus a matching Pandoc binary; see
 [Open WebUI document conversion](INSTALL.md#open-webui-document-conversion). The llama.cpp
-image is tagged `llama_cpp_rocm:latest`; its Dockerfile defaults to `gfx1201`
-and the `master` branch. Determine the GPU target with `rocminfo`, then build
-with `ROCM_GFX_TARGETS` and `LLAMA_CPP_REF` set in `.env`:
+image is tagged `llama_cpp_rocm:latest` or `llama_cpp_vulkan:latest` according
+to `LLAMA_CPP_BACKEND` in `.env` (default `rocm`). For installer-managed updates
+see [backend selection](INSTALL.md#choose-the-llamacpp-gpu-backend). For a manual
+build, determine the GPU target with `rocminfo`, then build with
+`ROCM_GFX_TARGETS` and `LLAMA_CPP_REF` set in `.env`:
 
 ```bash
 sudo nano .env
@@ -1181,7 +1184,7 @@ Open WebUI uses llama.cpp for chat and the internal ComfyUI service for images.
 The separate `llama-cpp-small` service provides Small Q4_K_M for Open WebUI
 tasks, configured in
 `config/llama-cpp-small/models.ini`. It shares the model cache and builds its own
-CPU or ROCm image. Its internal API is at `http://llama-cpp-small:8000/v1`.
+CPU, ROCm or Vulkan image. Its internal API is at `http://llama-cpp-small:8000/v1`.
 No host port is published. Small loads at startup. Set
 `LLAMA_CPP_SMALL_DEVICE` to `cpu` or `gpu` in `.env`, or choose it in the
 installer. See [Small model settings](CONFIGURATION.md#current-wiring-to-keep-in-mind)
@@ -1531,7 +1534,7 @@ sudo python3 scripts/verify_playwright.py --root "$PWD"
 sudo docker compose up -d
 ```
 
-Rebuild `llama_cpp_rocm:latest` explicitly when changing the ROCm target or
+Rebuild the llama.cpp images explicitly when changing the backend, ROCm target or
 llama.cpp revision. Back up `.env`, `config/llama-cpp/`, the TLS certificate,
 and `data/` before upgrades.
 
@@ -1568,7 +1571,8 @@ and `data/` before upgrades.
 - Ubuntu boots with the GPU attached and `rocminfo` detects it.
 - Docker lists the `amd` runtime.
 - `.env`, the llama.cpp secret, models, and TLS files are configured.
-- The local llama.cpp ROCm image was built for the correct GPU target.
+- `docker compose exec -T llama-cpp llama-server --list-devices` lists a GPU
+  for the configured backend (`ROCm`/`HIP` or `Vulkan`).
 - `docker compose config --quiet` succeeds.
 - All ten Compose services are running and the gateway endpoints respond.
 - ComfyUI responds through NGINX on TLS port 8444 and reports a ROCm-enabled

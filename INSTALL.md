@@ -18,6 +18,30 @@ Deployment is fixed to `/opt/ai-stack`.
 For file responsibilities, configuration precedence, and workflow formats, see
 [CONFIGURATION.md](CONFIGURATION.md).
 
+## Choose the llama.cpp GPU backend
+
+The installer asks which backend to build for Big and for Small when Small
+runs on the GPU. Press Enter to accept the saved choice. New installations
+and deployments without `LLAMA_CPP_BACKEND` default to `rocm`.
+`--non-interactive` uses the saved value or the default.
+
+An explicit `--llama-backend` selection skips the backend prompt.
+
+```bash
+# New installation with Vulkan
+sudo bash install_ai_stack.sh --host 192.168.1.50 --llama-backend vulkan
+
+# Switch an existing installation using the updated source tree
+sudo bash install_ai_stack.sh --update-files --llama-backend vulkan
+```
+
+Use `--llama-backend rocm` to switch back. The installer saves the choice in
+`/opt/ai-stack/.env`, builds the images and checks that llama.cpp lists a GPU
+using the chosen backend before refreshing the image lock. Both backends use
+the same model cache. Small in CPU mode uses its native CPU build. ComfyUI
+uses ROCm-enabled PyTorch in both configurations, so the AMD driver,
+`rocminfo` and AMD Container Toolkit prerequisites apply to both.
+
 ## Choose the Small model device
 
 The interactive installer asks whether to run `Small` on `cpu` or `gpu`.
