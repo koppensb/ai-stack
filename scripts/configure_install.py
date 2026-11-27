@@ -68,6 +68,11 @@ def big_context_settings(settings, original_env, small_device):
 
 llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
                                '--llama-backend', os.environ.get('AI_INSTALL_LLAMA_BACKEND', ''))
+r9700_patches = choose_setting('Use the pinned R9700 patched llama.cpp for both routers',
+                               ('on', 'off'), 'LLAMA_CPP_R9700_PATCHES', '--r9700-patches',
+                               os.environ.get('AI_INSTALL_R9700_PATCHES', ''))
+if r9700_patches == 'on':
+    print('Building the R9700 fork. The upstream LLAMA_CPP_REF is saved for use with patches off.')
 small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
                               '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
 context_settings = big_context_settings(values, original, small_device)
@@ -138,6 +143,7 @@ updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
            'LLAMA_CPP_SMALL_DEVICE': small_device,
            'LLAMA_CPP_BACKEND': llama_backend,
+           'LLAMA_CPP_R9700_PATCHES': r9700_patches,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
 # Enable prompt generation when introducing the dedicated image-prompt service.

@@ -1,15 +1,31 @@
-FROM ubuntu:26.04 AS ubuntu-build
+FROM ubuntu:26.04 AS llama-source
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG LLAMA_CPP_REF=master
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
 
+ARG LLAMA_CPP_REF=master
+ARG LLAMA_CPP_R9700_PATCHES=off
+WORKDIR /opt/llama.cpp
+# The fork commit contains the ten published patches on their matching upstream base.
+RUN case "${LLAMA_CPP_R9700_PATCHES}" in \
+      off) git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git . \
+           && git checkout "${LLAMA_CPP_REF}" ;; \
+      on) commit=49ab94ba6e0e0745003540ecaa83202cc24ff106 \
+          && git init . \
+          && git remote add origin https://github.com/TheRealBluesun/llama.cpp.git \
+          && git fetch --filter=blob:none origin "$commit" \
+          && git checkout --detach "$commit" ;; \
+      *) echo 'LLAMA_CPP_R9700_PATCHES must be on or off.' >&2; exit 1 ;; \
+    esac
+
+FROM llama-source AS ubuntu-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
-        ca-certificates \
         cmake \
         curl \
-        git \
         libcurl4-openssl-dev \
         ninja-build \
     && rm -rf /var/lib/apt/lists/*
@@ -21,9 +37,6 @@ VOLUME ["/models"]
 EXPOSE 8000
 ENTRYPOINT ["llama-server"]
 CMD ["--host", "0.0.0.0", "--port", "8000"]
-
-RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git /opt/llama.cpp \
-    && git -C /opt/llama.cpp checkout "${LLAMA_CPP_REF}"
 
 # Build on the inference host so native CPU flags match its exposed instruction set.
 FROM ubuntu-build AS cpu
@@ -79,9 +92,6 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Override ROCM_GFX_TARGETS to reduce build time and image size for a specific GPU
 ARG ROCM_GFX_TARGETS="gfx1201"
 
-# Build branch/tag/commit of llama.cpp
-ARG LLAMA_CPP_REF=master
-
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -100,12 +110,10 @@ ENV ROCM_PATH=/opt/rocm \
     PATH=/opt/rocm/bin:${PATH} \
     LD_LIBRARY_PATH=/opt/rocm/lib:${LD_LIBRARY_PATH}
 
-WORKDIR /opt
+COPY --from=llama-source /opt/llama.cpp /opt/llama.cpp
+WORKDIR /opt/llama.cpp
 
-RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git \
-    && cd llama.cpp \
-    && git checkout "${LLAMA_CPP_REF}" \
-    && AMDGPU_TARGETS="$(printf '%s' "${ROCM_GFX_TARGETS}" | tr ',' ';')" \
+RUN AMDGPU_TARGETS="$(printf '%s' "${ROCM_GFX_TARGETS}" | tr ',' ';')" \
     && HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$(hipconfig -R)" \
        cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \

@@ -219,6 +219,11 @@ review:
   or `vulkan` for Big and GPU-mode Small. The Vulkan image includes the Mesa
   Radeon driver. Use the installer's `--llama-backend` option to switch,
   rebuild, refresh the image lock and recreate the services.
+- `LLAMA_CPP_R9700_PATCHES=off` builds both routers from upstream at
+  `LLAMA_CPP_REF`. With `on`, both builds use the pinned R9700 fork instead.
+  This build argument is independent of the backend and Small device settings.
+  Switching requires rebuilding both images, refreshing the image lock, and
+  recreating the routers. See [installer options](INSTALL.md#choose-the-r9700-patches).
 - `LLAMA_CPP_SMALL_DEVICE=gpu` uses the selected backend, the shared `LLAMA_CPP_GPU_LAYERS`
   and `LLAMA_CPP_BATCH_SIZE`, a q8_0 KV cache, and Flash Attention.
 - `LLAMA_CPP_SMALL_DEVICE=cpu` builds a ROCm-free llama.cpp image with native CPU
