@@ -49,6 +49,24 @@ IMAGE_ASSETS = (
 )
 
 
+WAN_REPOSITORY = ('https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/'
+                  '5df3a4a3ed0628002308022198249dbbbd045d09/split_files/')
+WAN_ASSETS = tuple(ImageAsset(path, WAN_REPOSITORY + path, size, digest) for path, size, digest in (
+    ('diffusion_models/wan2.2_ti2v_5B_fp16.safetensors', 9999658848,
+     '456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e'),
+    ('text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', 6735906897,
+     'c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68'),
+    ('vae/wan2.2_vae.safetensors', 1409400960,
+     'e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156'),
+))
+
+
+def comfy_assets(video):
+    if video not in ('on', 'off'):
+        raise ValueError('WAN_VIDEO must be on or off.')
+    return IMAGE_ASSETS + WAN_ASSETS if video == 'on' else IMAGE_ASSETS
+
+
 def download_image_asset(directory, asset):
     target = directory / asset.path
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -82,13 +100,13 @@ def download_image_asset(directory, asset):
         resume = False
 
 
-def download_image_models(directory):
+def download_image_models(directory, assets):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     # Manual prefetch and the installer share partial files in the same model tree.
     with (directory / '.ai-stack-download.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for asset in IMAGE_ASSETS:
+        for asset in assets:
             download_image_asset(directory, asset)
 
 
@@ -154,16 +172,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--plan', action='store_true', help='Show the model plan without Docker or downloads')
+    parser.add_argument('--wan-video', choices=('on', 'off'), help='Include optional weights in the offline --plan')
     args = parser.parse_args()
+    if args.wan_video and not args.plan:
+        parser.error('--wan-video applies only to --plan; downloads follow the deployment setting')
     root = args.root.resolve()
     plan = [(service, name, flags)
             for service in ('llama-cpp', 'llama-cpp-small')
             for name, flags in chat_plan(root/f'config/{service}/models.ini')]
     for service, name, _ in plan:
         print('Chat model: ' + name, flush=True)
-    for asset in IMAGE_ASSETS:
-        print(f'{asset.path}: {asset.size} bytes, SHA-256 {asset.sha256}\n  {asset.url}', flush=True)
     if args.plan:
+        for asset in comfy_assets(args.wan_video or 'off'):
+            print(f'{asset.path}: {asset.size} bytes, SHA-256 {asset.sha256}\n  {asset.url}', flush=True)
         return
     command = compose_command(root)
     # Avoid exported host variables silently overriding the deployment .env.
@@ -171,6 +192,7 @@ def main():
     # Resolve configuration privately, using exactly the same interpolation as Compose.
     config = json.loads(subprocess.check_output(command + ['config', '--format', 'json'], env=env))
     image_env = config['services']['openwebui']['environment']
+    assets = comfy_assets(image_env.get('WAN_VIDEO', 'off'))
     expected = {'IMAGE_GENERATION_MODEL': 'qwen-image-2.1-Q4_K_M.gguf',
                 'IMAGE_EDIT_MODEL': 'qwen-image-2.1-Q4_K_M.gguf'}
     for key, value in expected.items():
@@ -184,7 +206,7 @@ def main():
                                   service, 'download', *download_args], env=env, check=True)
     volumes = config['services']['comfyui']['volumes']
     models = next(v['source'] for v in volumes if v['target'] == '/opt/ComfyUI/models')
-    download_image_models(models)
+    download_image_models(models, assets)
     print('All configured model downloads completed. Models enter VRAM only when requested.')
 
 

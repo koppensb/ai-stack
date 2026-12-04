@@ -307,8 +307,8 @@ Replace the IP address with the Ubuntu VM's IP or DNS name. The installer uses
 its own directory as the source and deploys to `/opt/ai-stack`. It installs
 Docker, Compose, Buildx and AMD Container Toolkit, creates credentials and TLS,
 builds llama.cpp with the selected GPU backend and ComfyUI with ROCm, downloads
-every chat preset and all three Qwen image assets, checks startup and enables
-systemd autostart.
+every chat preset, the Qwen image assets and any selected Wan video weights,
+checks startup and enables systemd autostart.
 Only files listed in `scripts/deployment_files.txt` are copied into `/opt/ai-stack`.
 Installer scripts, setup helpers, templates and documentation stay in the
 source tree. Runtime Python programs remain installed because services need them.
@@ -500,7 +500,8 @@ sudo python3 /path/to/ai-stack/scripts/download_models.py --root /opt/ai-stack -
 sudo python3 /path/to/ai-stack/scripts/download_models.py --root /opt/ai-stack
 ```
 
-The second command downloads chat presets and all three image assets. It uses
+The second command downloads chat presets, the three Qwen image assets and, with
+`WAN_VIDEO=on`, the three shared Wan weights. It uses
 `llama download` in the same image and cache as the router, without starting
 inference. A recent llama.cpp version with the unified `llama` application and
 `download --mtp` support is required; the Dockerfile checks the application at
@@ -1177,6 +1178,32 @@ References: [SearXNG container setup](https://docs.searxng.org/admin/installatio
 and [Open WebUI SearXNG integration](https://docs.openwebui.com/features/chat-conversations/web-search/providers/searxng/).
 
 ---
+
+## Local video generation
+
+The installer can add Wan 2.2 TI2V-5B to the existing ROCm ComfyUI service.
+Choose `--wan-video on` when installing or updating. The same three model files
+serve both workflows. The initial setting produces a silent MP4 at 1280 × 704,
+24 fps and 49 frames (about two seconds). [Installation and download size](INSTALL.md#optional-local-video-generation)
+
+1. Sign in as an admin, open a chat with **Allround**, enable **+ → Video** and
+   select **Wan 2.2 · Text to Video**. Try “Generate a two-second clip of a
+   sailboat crossing a lake.” The selected chat model calls the native video tool.
+2. Select **Wan 2.2 · Image to Video**, attach a starting image and ask the model
+   to animate it. The result should play in chat. Send a normal chat message
+   afterwards to check the GPU handoff on your hardware.
+3. For other users, grant **Video Generation** under their group's feature
+   permissions and grant the same group access to each desired connection under
+   **Admin Settings → Images & Videos → Videos**. The managed connections start
+   private. A custom chat preset needs native tool calling and its video capability
+   and built-in tool enabled.
+
+ComfyUI also exposes both editor templates under **Workflows → ai-stack**.
+Choose an input file for the image workflow. ComfyUI writes its MP4 outputs
+under `data/comfyui/output/video/`. Rendering shares GPU memory with the
+chat models. Clip duration and memory use depend on the GPU and workload.
+
+[ComfyUI Wan workflows](https://docs.comfy.org/tutorials/video/wan/wan2_2) · [Open WebUI video generation](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/video-generation/)
 
 # Open WebUI defaults and Qwen image generation/editing
 

@@ -52,7 +52,9 @@ reset presets after their initialization marker has been saved.
   or draft assets, and runs the built `llama download` command without starting
   inference. Its `IMAGE_ASSETS` manifest supplies ComfyUI weights. Each entry pins a Hub
   revision, byte size and SHA-256 digest. The downloader verifies existing
-  files and resumed downloads before reusing or publishing them.
+  files and resumed downloads before reusing or publishing them. The effective
+  WebUI `WAN_VIDEO=on` setting adds the three pinned `WAN_ASSETS`. Offline plans
+  take an explicit `--wan-video on` to include those weights.
 - `config/openwebui/start.py` loads graph/mapping JSON into environment defaults,
   serializes the terminal connection, launches the preset helper, and replaces
   itself with the upstream startup process so shutdown signals reach it.
@@ -60,6 +62,14 @@ reset presets after their initialization marker has been saved.
   external task model into the database. API connection URLs and keys are
   parallel arrays; their indices must stay aligned. Existing unrelated endpoints
   are retained.
+- `config/openwebui/wan_video.py` switches the two private Wan connections in
+  `videos.connections` when `WAN_VIDEO` changes. It uses API graphs from
+  `config/openwebui/wan22_*_to_video.json`. The editor graphs live in
+  `config/comfyui/workflows/`. Change size, seconds, fps and connection grants in
+  the WebUI admin video settings. Ordinary restarts preserve those edits. Turning
+  Wan off disables its connections and retains other providers. Turning it back on
+  restores their previous individual enable flags. First-time setup requires
+  distinct managed IDs `ai-stack-wan22-text` and `ai-stack-wan22-image`.
 - `config/openwebui/apply_open_terminal.py` merges by connection ID or URL. It
   updates credentials and restricts the managed connection to the explicit terminal
   group, retaining unrelated connections, other options and an intentional disable.

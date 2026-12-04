@@ -721,6 +721,8 @@ async def bootstrap_from_backend():
     from open_webui.models.users import Users
     from open_webui.models.groups import Groups, GroupForm
     from apply_security import apply_security
+    from wan_video import apply as apply_wan_video
+    await apply_wan_video(Config)
     await apply_security(Config, Users, Groups, GroupForm)
     return await bootstrap_once(Models, Users, ModelForm, Config)
 

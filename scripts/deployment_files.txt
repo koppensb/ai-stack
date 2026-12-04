@@ -35,3 +35,8 @@ config/openwebui/qwen-image-2.1-edit_image.json
 config/openwebui/qwen-image-2.1-edit_nodes.json
 config/comfyui/workflows/unsloth_qwen_image_2_1.json
 config/comfyui/workflows/unsloth_qwen_image_2_1_edit.json
+config/openwebui/wan_video.py
+config/openwebui/wan22_text_to_video.json
+config/openwebui/wan22_image_to_video.json
+config/comfyui/workflows/wan22_text_to_video.json
+config/comfyui/workflows/wan22_image_to_video.json

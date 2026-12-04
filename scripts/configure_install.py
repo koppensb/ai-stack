@@ -57,6 +57,9 @@ llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLA
 small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
                               '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
 
+wan_video = choose_setting('Local Wan video generation (18.15 GB)', ('off', 'on'), 'WAN_VIDEO',
+                           '--wan-video', os.environ.get('AI_INSTALL_WAN_VIDEO', ''))
+
 
 def prompt_secret(name, default, empty_action):
     if os.environ.get('AI_INSTALL_NON_INTERACTIVE') == '1':
@@ -120,7 +123,7 @@ for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
 updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
-           'LLAMA_CPP_SMALL_DEVICE': small_device,
+           'LLAMA_CPP_SMALL_DEVICE': small_device, 'WAN_VIDEO': wan_video,
            'LLAMA_CPP_BACKEND': llama_backend,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})

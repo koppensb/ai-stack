@@ -13,6 +13,7 @@ GFX=
 LLAMA_REF=
 LLAMA_BACKEND=
 SMALL_DEVICE=
+WAN_VIDEO=
 WAIT_SECONDS=1800
 START=1
 NON_INTERACTIVE=0
@@ -28,6 +29,7 @@ sudo bash install_ai_stack.sh --host ai.example.local [options]
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
   --llama-ref REF     Upstream llama.cpp revision for both routers (saved value or master)
   --llama-backend rocm|vulkan  GPU backend for llama.cpp (default: rocm; ComfyUI uses ROCm)
+  --wan-video on|off  Install local Wan video generation (fresh default: off; 18.15 GB)
   --small-device cpu|gpu  Select Small model device explicitly (also unattended)
   --wait SECONDS      Service readiness timeout (default: 1800)
   --no-start          Configure, build and download models without starting the stack
@@ -47,7 +49,7 @@ Exit 20: reboot and rerun. Exit 21: enroll the Secure Boot MOK and rerun.
 Existing differing managed files require --update-files. Backups are retained.
 Credentials, TLS files, .env and data are always preserved during file updates.
 Only manifest-listed build/runtime files are copied; keep the source tree for reruns.
-All preset chat models and Qwen image assets are downloaded before startup.
+Chat models, Qwen image assets and selected Wan video weights download before startup.
 EOF
 }
 while (($#)); do
@@ -57,11 +59,12 @@ while (($#)); do
     --no-start) START=0; shift ;;
     --update-files) UPDATE_FILES=1; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
-    --source|--host|--gfx|--llama-ref|--llama-backend|--wait|--gpu-driver-series|--small-device)
+    --source|--host|--gfx|--llama-ref|--llama-backend|--wait|--gpu-driver-series|--small-device|--wan-video)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
         --source) SOURCE=$2 ;; --host) HOST_NAME=$2 ;; --gfx) GFX=$2 ;;
         --small-device) SMALL_DEVICE=$2 ;;
+        --wan-video) WAN_VIDEO=$2 ;;
         --llama-backend) LLAMA_BACKEND=$2 ;;
         --llama-ref) LLAMA_REF=$2 ;; --wait) WAIT_SECONDS=$2 ;;
         --gpu-driver-series) GPU_DRIVER_SERIES_OVERRIDE=$2 ;;
@@ -75,6 +78,7 @@ done
 [[ -z "$LLAMA_REF" || "$LLAMA_REF" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || die 'Invalid llama.cpp reference.'
 [[ -z "$SMALL_DEVICE" || "$SMALL_DEVICE" == cpu || "$SMALL_DEVICE" == gpu ]] || die '--small-device must be cpu or gpu.'
 [[ -z "$LLAMA_BACKEND" || "$LLAMA_BACKEND" == rocm || "$LLAMA_BACKEND" == vulkan ]] || die '--llama-backend must be rocm or vulkan.'
+[[ -z "$WAN_VIDEO" || "$WAN_VIDEO" == on || "$WAN_VIDEO" == off ]] || die '--wan-video must be on or off.'
 [[ $EUID == 0 ]] || die 'Please run with sudo bash.'
 [[ $(uname -s) == Linux && -r /etc/os-release ]] || die 'Ubuntu is required.'
 # Only operating system metadata is sourced as shell code, never .env.
@@ -200,6 +204,7 @@ compose() {
 }
 export AI_INSTALL_SOURCE="$SOURCE"
 export AI_INSTALL_NON_INTERACTIVE="$NON_INTERACTIVE"
+export AI_INSTALL_WAN_VIDEO="$WAN_VIDEO"
 export AI_INSTALL_SMALL_DEVICE="$SMALL_DEVICE"
 export AI_INSTALL_LLAMA_BACKEND="$LLAMA_BACKEND"
 export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX" AI_INSTALL_REF="$LLAMA_REF"
@@ -271,7 +276,7 @@ AI_USE_IMAGE_LOCK=1
 
 # Prefetch is intentionally before service startup: readiness should not wait on
 # multi-gigabyte model downloads. This step still runs with --no-start.
-log 'Downloading every configured chat model and all Qwen image assets'
+log 'Downloading configured chat, image and optional video models'
 python3 "$SOURCE/scripts/download_models.py" --root "$TARGET"
 
 if ((START)); then
@@ -297,6 +302,7 @@ if ((START)); then
   compose exec -T comfyui python3 - < "$SOURCE/scripts/verify_comfyui_gpu.py"
   curl -kfsS --retry 10 --retry-delay 3 --retry-all-errors --max-time 15 https://localhost:8443/health >/dev/null
   compose exec -T openwebui python /etc/openwebui/verify_qwen_workflows.py
+  compose exec -T openwebui python /etc/openwebui/wan_video.py
   compose exec -T openwebui python /etc/openwebui/apply_qwen_images.py
   compose exec -T openwebui python /etc/openwebui/apply_open_terminal.py
   compose exec -T openwebui python /etc/openwebui/apply_openwebui_parameters.py --browser-loader-only

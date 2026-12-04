@@ -11,12 +11,19 @@ import tempfile
 PROBE = """from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 import json
+import sys
 packages = {name: version(name) for name in ('playwright', 'unstructured')}
 # Official images copy backend sources rather than installing the open-webui wheel.
 try:
     packages['open-webui'] = version('open-webui')
 except PackageNotFoundError:
     packages['open-webui'] = json.loads(Path('/app/package.json').read_text())['version']
+if '--wan-video' in sys.argv:
+    backend = Path('/app/backend/open_webui')
+    adapter = backend / 'utils/images/comfyui.py'
+    if (not all((backend / name).is_file() for name in ('routers/videos.py', 'utils/videos/connections.py'))
+            or not adapter.is_file() or 'comfyui_create_video' not in adapter.read_text()):
+        sys.exit('Wan requires an Open WebUI build with native ComfyUI video connections (e.g. 0.13.5).')
 print(json.dumps(packages))
 """
 
@@ -63,10 +70,12 @@ def prepare(root):
     reference = config["services"]["openwebui"]["image"]
     info = run_json(["docker", "image", "inspect", reference], env)[0]
     image_id = info["Id"]
+    video_enabled = config['services']['openwebui']['environment'].get('WAN_VIDEO') == 'on'
+    probe_args = ['--wan-video'] if video_enabled else []
     packages = run_json([
         "docker", "run", "--rm", "--pull", "never", "--network", "none", "--read-only",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-        "--entrypoint", "python", image_id, "-c", PROBE,
+        "--entrypoint", "python", image_id, "-c", PROBE, *probe_args,
     ], env)
     version, base = build_settings(packages, info)
     print(f"Open WebUI {packages['open-webui']} requires Playwright {version}; pulling {base}", flush=True)

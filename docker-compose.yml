@@ -56,6 +56,7 @@ services:
       - "8188"
     environment:
       AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES:?Set AMD_VISIBLE_DEVICES in .env (see .env.example)}
+      WAN_VIDEO: "${WAN_VIDEO:-off}"
       HIP_VISIBLE_DEVICES: ${COMFYUI_HIP_VISIBLE_DEVICES:?Set COMFYUI_HIP_VISIBLE_DEVICES in .env (see .env.example)}
     volumes:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/input:/opt/ComfyUI/input
@@ -493,6 +494,7 @@ services:
       WEBUI_AUTH_COOKIE_SECURE: "true"
       WEBUI_SESSION_COOKIE_SAME_SITE: lax
       WEBUI_AUTH_COOKIE_SAME_SITE: lax
+      WAN_VIDEO: "${WAN_VIDEO:-off}"
       ENABLE_IMAGE_EDIT: ${ENABLE_IMAGE_EDIT:?Set ENABLE_IMAGE_EDIT in .env (see .env.example)}
       IMAGE_EDIT_ENGINE: comfyui
       IMAGE_EDIT_MODEL: ${IMAGE_EDIT_MODEL:?Set IMAGE_EDIT_MODEL in .env (see .env.example)}
