@@ -6,19 +6,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ARG LLAMA_CPP_REF=master
-ARG LLAMA_CPP_R9700_PATCHES=off
 WORKDIR /opt/llama.cpp
-# The fork commit contains the ten published patches on their matching upstream base.
-RUN case "${LLAMA_CPP_R9700_PATCHES}" in \
-      off) git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git . \
-           && git checkout "${LLAMA_CPP_REF}" ;; \
-      on) commit=49ab94ba6e0e0745003540ecaa83202cc24ff106 \
-          && git init . \
-          && git remote add origin https://github.com/TheRealBluesun/llama.cpp.git \
-          && git fetch --filter=blob:none origin "$commit" \
-          && git checkout --detach "$commit" ;; \
-      *) echo 'LLAMA_CPP_R9700_PATCHES must be on or off.' >&2; exit 1 ;; \
-    esac
+RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git . \
+    && git checkout "${LLAMA_CPP_REF}"
 
 FROM llama-source AS ubuntu-build
 RUN apt-get update \

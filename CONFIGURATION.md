@@ -211,29 +211,25 @@ These are observations of the current settings, not changes made by the comment
 review:
 
 - The main router and Big preset leave context sizing to llama.cpp at model load.
+- `LLAMA_CPP_MODELS_MAX` limits the number of models loaded on the main router
+  (default 1). Recreate `llama-cpp` after changing it.
 - `LLAMA_CPP_BACKEND` selects `rocm` (default for existing and new installations)
   or `vulkan` for Big and GPU-mode Small. The Vulkan image includes the Mesa
   Radeon driver. Use the installer's `--llama-backend` option to switch,
   rebuild, refresh the image lock and recreate the services.
-- `LLAMA_CPP_R9700_PATCHES=off` builds both routers from upstream at
-  `LLAMA_CPP_REF`. With `on`, both builds use the pinned R9700 fork instead.
-  This build argument is independent of the backend and Small device settings.
-  Switching requires rebuilding both images, refreshing the image lock, and
-  recreating the routers. See [installer options](INSTALL.md#choose-the-r9700-patches).
-- `LLAMA_CPP_SMALL_DEVICE=gpu` uses the selected backend, the shared `LLAMA_CPP_GPU_LAYERS`
-  and `LLAMA_CPP_BATCH_SIZE`, a q8_0 KV cache, and Flash Attention.
+- Both routers build from upstream llama.cpp at `LLAMA_CPP_REF`.
+- `LLAMA_CPP_GPU_LAYERS` and `LLAMA_CPP_BATCH_SIZE` control GPU offloading and
+  logical prompt batch size only for Small in GPU mode. This profile uses a
+  q8_0 KV cache and Flash Attention.
 - `LLAMA_CPP_SMALL_DEVICE=cpu` builds a ROCm-free llama.cpp image with native CPU
   instructions and OpenBLAS. It disables GPU offloading, uses an f16 KV cache
   with automatic Flash Attention selection, and uses the independent
   `LLAMA_CPP_SMALL_CPU_BATCH_SIZE` (default 1024) for prompt processing. The
   f16 cache uses more RAM than q8_0 at the same context size.
-- `LLAMA_CPP_UBATCH_SIZE` defaults to 2048 for Big. The installer upgrades the
-  previous bundled value 512 to 2048 and preserves other saved values.
-  `LLAMA_CPP_SMALL_UBATCH_SIZE` independently controls Small's physical prompt
+- `LLAMA_CPP_SMALL_UBATCH_SIZE` controls Small's physical prompt
   microbatch in both CPU and GPU modes (default 1024). The installer upgrades
   Small's previous batch and microbatch defaults of 512 to 1024, preserving other
-  saved values. Keep each microbatch no
-  larger than its logical batch size. Recreate the affected service after tuning.
+  saved values. Keep Small's microbatch within its logical batch size.
 - `LLAMA_CPP_SMALL_THREADS` controls both generation and prompt-processing CPU
   threads. `LLAMA_CPP_SMALL_CTX_SIZE` sets the context size for both profiles.
   Recreate `llama-cpp-small` to apply tuning changes. For device changes, rerun

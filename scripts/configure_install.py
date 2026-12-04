@@ -54,11 +54,6 @@ def choose_setting(label, choices, saved_key, option, requested):
 
 llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
                                '--llama-backend', os.environ.get('AI_INSTALL_LLAMA_BACKEND', ''))
-r9700_patches = choose_setting('Use the pinned R9700 patched llama.cpp for both routers',
-                               ('on', 'off'), 'LLAMA_CPP_R9700_PATCHES', '--r9700-patches',
-                               os.environ.get('AI_INSTALL_R9700_PATCHES', ''))
-if r9700_patches == 'on':
-    print('Building the R9700 fork. The upstream LLAMA_CPP_REF is saved for use with patches off.')
 small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
                               '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
 
@@ -115,9 +110,6 @@ for new_name, old_name in (
 ):
     if new_name not in present_names and old_name in values:
         updates[new_name] = values[old_name]
-# Upgrade the previous bundled microbatch default; preserve custom tuning.
-if values.get('LLAMA_CPP_UBATCH_SIZE') == '512':
-    updates['LLAMA_CPP_UBATCH_SIZE'] = '2048'
 # Upgrade Small's previous bundled defaults while retaining other saved tuning.
 for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
     if values.get(name) == '512':
@@ -127,7 +119,6 @@ updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
            'LLAMA_CPP_SMALL_DEVICE': small_device,
            'LLAMA_CPP_BACKEND': llama_backend,
-           'LLAMA_CPP_R9700_PATCHES': r9700_patches,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.
@@ -159,10 +150,14 @@ for name, value in updates.items():
     if any(c in value for c in "\n\r'"):
         raise SystemExit(f'{name}: the installer does not support line breaks or single quotes.')
 # Keep comments and unknown keys; collapse duplicate assignments for managed keys.
+retired_keys = {'LLAMA_CPP_R9700_PATCHES', 'LLAMA_CPP_UBATCH_SIZE'}
 lines, seen = [], set()
 for line in original.splitlines():
-    name = next((name for name in updates if re.match(r'^\s*(?:export\s+)?'+name+r'\s*=', line)), None)
-    if name is None:
+    assignment = re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)
+    name = assignment[1] if assignment else None
+    if name in retired_keys:
+        continue
+    if name not in updates:
         lines.append(line)
     elif name not in seen:
         lines.append(f"{name}='{updates[name]}'")

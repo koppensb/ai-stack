@@ -75,7 +75,6 @@ services:
       args:
         ROCM_GFX_TARGETS: ${ROCM_GFX_TARGETS:?Set ROCM_GFX_TARGETS in .env (see .env.example)}
         LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF in .env (see .env.example)}
-        LLAMA_CPP_R9700_PATCHES: "${LLAMA_CPP_R9700_PATCHES-off}"
     image: llama_cpp_${LLAMA_CPP_BACKEND-rocm}:latest
     container_name: llama-cpp
     restart: unless-stopped
@@ -100,6 +99,8 @@ services:
       - llama_cpp_api_key
 
     command:
+      - --models-max
+      - ${LLAMA_CPP_MODELS_MAX:?Set LLAMA_CPP_MODELS_MAX in .env (see .env.example)}
       - --models-preset
       - /etc/llama-cpp/models.ini
       - --host

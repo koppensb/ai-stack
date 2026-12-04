@@ -42,35 +42,9 @@ the same model cache. Small in CPU mode uses its native CPU build. ComfyUI
 uses ROCm-enabled PyTorch in both configurations, so the AMD driver,
 `rocminfo` and AMD Container Toolkit prerequisites apply to both.
 
-## Choose the R9700 patches
-
-The installer asks whether to build both llama.cpp routers with the R9700
-patch series. Press Enter to keep the saved choice. New installations and
-older deployments start with `off`. The explicit `--r9700-patches on|off`
-option skips this prompt. Unattended runs use the saved value or the default.
-
-```bash
-# Enable the R9700 patches and the Vulkan backend on an existing deployment.
-sudo bash install_ai_stack.sh --update-files --llama-backend vulkan --r9700-patches on
-
-# Return to the configured upstream llama.cpp revision and keep the selected backend.
-sudo bash install_ai_stack.sh --update-files --r9700-patches off
-```
-
-With patches on, the build uses the author's complete ten-commit series at
-`49ab94ba6e0e0745003540ecaa83202cc24ff106`, based on upstream `95887577a`.
-The source choice also applies to Small in CPU mode. The RDNA4 Vulkan kernels
-are active only in Vulkan builds on applicable hardware. With patches off,
-both images build from the saved `LLAMA_CPP_REF` again. The installer rebuilds
-the images and refreshes the image lock on each switch. After startup, check
-the running source revision with `docker compose exec -T llama-cpp git -C /opt/llama.cpp rev-parse HEAD`.
-
-The switch selects the source code. Model files, quantization, draft length
-and Vulkan environment settings stay under their existing configuration.
-Using the optional reduced-vocabulary draft head requires a GGUF containing
-the extra tensors. The author's benchmark also uses separate runtime settings.
-See the [tuning project](https://github.com/TheRealBluesun/llama.cpp-r9700-tuning)
-and its [patch map](https://github.com/TheRealBluesun/llama.cpp-r9700-tuning/blob/b80d40c02d05ad3eed1f72580bbbeb8814227c7b/PR-MAP.md).
+Both routers build from the upstream llama.cpp revision in `LLAMA_CPP_REF`.
+On an existing deployment, run the updated installer with `--update-files`
+to rebuild the images and refresh the boot image lock.
 
 ## Choose the Small model device
 
@@ -349,9 +323,10 @@ no API keys. The installer creates `data/search-gateway` for UID/GID 65534.
   cause an early error so an upgrade cannot silently retain stale configuration.
 - `--gfx gfx1201`: choose a GPU target detected by `rocminfo`; required when
   multiple different GPU types are detected.
-- `--llama-ref COMMIT_OR_TAG`: pin upstream llama.cpp for builds with R9700 patches off. Otherwise retain its configured
-  reference, defaulting to `master`. The chosen revision must support the unified
-  `llama download` command, MTP downloading and the configured model architectures.
+- `--llama-ref COMMIT_OR_TAG`: select the upstream llama.cpp revision for both routers.
+  The installer retains the saved revision by default (initial value `master`).
+  The revision must support `llama download`, MTP downloads and the configured
+  model architectures.
 - `--no-start`: configure, build, pull and download, without starting the service
   stack or enabling new autostart. Temporary downloader containers still run.
   GPU test containers also run. This is not a dry run. Existing running services are not stopped; changed files

@@ -717,8 +717,7 @@ Open WebUI uses a Docker Hub base image plus a matching Pandoc binary; see
 [Open WebUI document conversion](INSTALL.md#open-webui-document-conversion). The llama.cpp
 image is tagged `llama_cpp_rocm:latest` or `llama_cpp_vulkan:latest` according
 to `LLAMA_CPP_BACKEND` in `.env` (default `rocm`). For installer-managed updates
-see [backend selection](INSTALL.md#choose-the-llamacpp-gpu-backend) and the
-[optional R9700 patch series](INSTALL.md#choose-the-r9700-patches). For a manual
+see [backend selection](INSTALL.md#choose-the-llamacpp-gpu-backend). For a manual
 build, determine the GPU target with `rocminfo`, then build with
 `ROCM_GFX_TARGETS` and `LLAMA_CPP_REF` set in `.env`:
 
