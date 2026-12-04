@@ -242,8 +242,10 @@ review:
 - All chat workspace presets use `Big`. Existing managed chat presets
   migrate once at startup, tracked by `ai_stack.model_presets.big_chat_v1`,
   preserving custom prompts and settings.
-- The Image Generation workspace preset, dedicated router and external task
-  setting all use `Small`.
+- The current chat model supplies the native image tool's prompt. The Image
+  Generation preset uses Small when selected. The external task model remains
+  Small for background tasks. The `ai_stack.native_image_prompts_v1` migration
+  retires the legacy image rewrite setting and the old bundled task template.
 
 ## Repository housekeeping
 

@@ -28,7 +28,7 @@ def env_bool(name: str, default: bool) -> bool:
 
 # Compose maps VRAM_* deployment names to these process-level names. Memory
 # values use MiB; delays/timeouts use seconds; percentages use the 0..100 scale.
-# Only this main router is queried, not the separate image-prompt router.
+# Discovery queries the main router only. Small has a separate router.
 LLAMA_BASE_URL = os.environ.get("LLAMA_BASE_URL", "http://llama-cpp:8000").rstrip("/")
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://comfyui:8188").rstrip("/")
 LLAMA_API_KEY_FILE = os.environ.get("LLAMA_API_KEY_FILE", "/run/secrets/llama_cpp_api_key")

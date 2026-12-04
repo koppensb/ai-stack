@@ -66,7 +66,7 @@ services:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/models:/opt/ComfyUI/models
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/custom_nodes:/opt/ComfyUI/custom_nodes
 
-  # Main GPU router. The build anchor is reused by the image-prompt service.
+  # Main GPU router. Small reuses its build configuration.
   llama-cpp:
     build: &llama-build
       context: .
@@ -505,7 +505,8 @@ services:
       CHUNK_SIZE: ${CHUNK_SIZE:?Set CHUNK_SIZE in .env (see .env.example)}
       CHUNK_OVERLAP: ${CHUNK_OVERLAP:?Set CHUNK_OVERLAP in .env (see .env.example)}
       ENABLE_IMAGE_GENERATION: ${ENABLE_IMAGE_GENERATION:?Set ENABLE_IMAGE_GENERATION in .env (see .env.example)}
-      ENABLE_IMAGE_PROMPT_GENERATION: ${ENABLE_IMAGE_PROMPT_GENERATION:?Set ENABLE_IMAGE_PROMPT_GENERATION in .env (see .env.example)}
+      # The active chat model writes the native image tool's prompt.
+      ENABLE_IMAGE_PROMPT_GENERATION: "false"
       IMAGE_GENERATION_MODEL: ${IMAGE_GENERATION_MODEL:?Set IMAGE_GENERATION_MODEL in .env (see .env.example)}
       IMAGE_SIZE: ${IMAGE_SIZE:?Set IMAGE_SIZE in .env (see .env.example)}
       IMAGE_STEPS: ${IMAGE_STEPS:?Set IMAGE_STEPS in .env (see .env.example)}
@@ -537,7 +538,7 @@ services:
       start_period: ${OPENWEBUI_HEALTH_START_PERIOD:?Set OPENWEBUI_HEALTH_START_PERIOD in .env (see .env.example)}
       start_interval: 15s
 
-  # Polls the MAIN router and ComfyUI only; the image-prompt router is not
+  # Polls the MAIN router and ComfyUI only; the Small router is not
   # coordinated or discovered by this instance. See CONFIGURATION.md for limits.
   llama-metrics-discovery:
     image: python:3.13-alpine

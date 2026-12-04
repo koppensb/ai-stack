@@ -129,7 +129,7 @@ see the model presets section in README.md.
 
 Downloads populate disk caches; they do not load all models into VRAM. Presets
 on the main router remain on demand with `load-on-startup = false`; the separate
-image-prompt preset uses `load-on-startup = true`. The coordinator releases idle
+Small preset uses `load-on-startup = true`. The coordinator releases idle
 llama.cpp models when ComfyUI needs VRAM, and releases idle ComfyUI models.
 See the README for the polling and concurrency limits.
 
@@ -317,6 +317,13 @@ Compose, never executed as shell code. Parent shell variables do not override
 the installer's configuration. Existing target TLS certificates are retained;
 source certificates are not imported. Replace deployed certificates separately
 when changing the hostname.
+
+The active chat model prepares the prompt for the native image tool. To apply
+this default to an existing installation, run the updated installer with
+`--update-files`. An old `ENABLE_IMAGE_PROMPT_GENERATION=true` entry in the
+deployment `.env` is ignored. The one-time migration disables the legacy
+rewrite task and clears only the previous bundled template. Later changes
+under the admin image settings' Legacy section are preserved.
 
 Saved Open WebUI image settings are updated from the deployed environment and
 bundled workflows on each successful installer startup. Image enable switches,

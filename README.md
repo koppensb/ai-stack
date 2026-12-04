@@ -528,8 +528,8 @@ and its slots; extra requests wait for a free slot. `LLAMA_CPP_MODELS_MAX=1`
 limits loaded models, not concurrent requests to that model.
 
 The previous configuration hardcoded `--parallel 1`, serializing requests.
-The dedicated image-prompt/task service still uses one slot, so its title,
-image-prompt and other background tasks may queue independently.
+The Small router uses one slot, so its title, tag and other background tasks
+may queue independently.
 
 Big's slots share the unified KV cache. After the first request loads Big,
 check `docker compose logs llama-cpp` for the effective context size. See the
@@ -823,7 +823,7 @@ sudo docker compose logs -f llama-cpp comfyui nginx openwebui
 ```
 
 Press `Ctrl+C` to stop following logs; the containers keep running. A model is
-loaded on demand on the main router; the dedicated image-prompt router instead
+loaded on demand on the main router; the Small router
 uses `load-on-startup = true`.
 Use the model ID exactly as returned by the API or as written in the section
 header of `models.ini`.
@@ -1189,15 +1189,14 @@ installer. See [Small model settings](CONFIGURATION.md#current-wiring-to-keep-in
 for the profile options. The VRAM coordinator monitors
 only the main router and does not unload this separate service's model.
 
-With `ENABLE_IMAGE_PROMPT_GENERATION=true`, Open WebUI also uses the external task
-model `llama-cpp-small` to expand image requests into descriptions, in English
-unless the user explicitly requests another prompt language.
-The template returns the JSON `prompt` field expected by Open WebUI, which then
-passes that description through the existing ComfyUI workflow to Qwen-Image-2.1.
-Select image generation in the chat to use this path; ordinary chat messages
-remain ordinary chat messages. Visible text requested for the image retains its
-original language. Open WebUI's external task model is shared with other tasks,
-so title/tag generation and similar tasks can also use this small model.
+Enable Image Generation in the chat's integrations and use a chat model with
+native tool calling and the image tool enabled. The selected model writes the
+prompt and calls the image tool. ComfyUI renders the image with Qwen-Image-2.1.
+For example, Allround uses Big for this call, while the selectable Image
+Generation preset uses its own base model, Small.
+
+Open WebUI uses Small as its external task model for titles, tags and similar
+background work.
 Only Open WebUI task requests use `temperature=0.7`, `top_p=0.8` and
 `chat_template_kwargs.enable_thinking=false`, following the general non-thinking
 recommendation for [Small](https://huggingface.co/Qwen/Small).
@@ -1215,25 +1214,16 @@ The managed task templates in `config/openwebui/start.py` configure:
   with no repeated questions or forced suggestions.
 - Search queries: up to three distinct queries in the language best suited to
   authoritative sources, including English technical documentation and local sources.
-- Image prompts: the same shared image-prompt creation rules as the `Image
-  Generation` workspace preset, with task-specific requirements to return only
-  `{"prompt": "..."}` and not run tools. Workspace tool execution instructions
-  are kept separate.
 
-All five templates are supplied for new databases and saved for existing ones by
+These four templates are supplied for new databases and saved for existing ones by
 `apply_qwen_images.py`. Deploy the updated `config/openwebui` files, run that helper
 using the settings command below, and restart Open WebUI to apply them. Previously
 saved chat titles are not renamed by this configuration change.
 
-The installer prefetches this GGUF along with the existing models. On first
-migration it enables image prompt generation; subsequent runs preserve the saved
-switch. `apply_qwen_images.py` also appends both managed API connections to an
-existing database, preserving unrelated endpoints and their indices, and saves
-the task model and prompt template. Restart Open WebUI after applying settings.
-For a manual upgrade, copy the new preset and updated runtime files, add the two
-`LLAMA_CPP_SMALL_*` variables from `.env.example`, set
-`ENABLE_IMAGE_PROMPT_GENERATION=true`, run `scripts/download_models.py`, recreate
-`llama-cpp-small` and `openwebui`, then run the settings command below.
+On upgrade, Open WebUI's startup helper disables the legacy image-prompt
+rewrite task once and clears the previous bundled rewrite template if it is
+still present. Custom templates and subsequent admin choices are preserved.
+The installer also runs this migration before its Open WebUI restart.
 
 Four additional Open WebUI workspace models are managed by `config/openwebui/apply_openwebui_parameters.py`.
 At container startup a background helper waits for Open WebUI to be healthy and
@@ -1287,9 +1277,7 @@ specifies a larger count and forbids retries or extra variants after success.
 Existing chats may still need
 the Image toggle enabled in the message input's Integrations menu; the default
 feature applies to new chats. The system prompt does not add tool access by itself.
-The separate external task-model prompt template reuses those shared image-prompt
-rules for automatic JSON prompt rewriting, while keeping task output and tool
-execution instructions separate. Creativ receives the English `CREATIV_SYSTEM_PROMPT` for
+Creativ receives the English `CREATIV_SYSTEM_PROMPT` for
 creative writing, including stories, lyrics, advertising copy, birthday wishes,
 and personal messages. It follows the user's language, audience, tone, and format.
 Allround receives the English `ALLROUND_SYSTEM_PROMPT` for concise answers and
@@ -1313,15 +1301,14 @@ preserved. All four presets and their two base models receive public read grants
 is granted. Users must still have an approved account and the applicable feature
 permissions for web search or image generation.
 All three chat presets use the router API ID `Big` (Qwen 3.8 27B).
-Image Generation keeps `Small`, matching its dedicated router and
-`TASK_MODEL_EXTERNAL`.
+The Image Generation preset uses `Small` when selected as the chat model.
 
 Existing installations migrate the managed chat presets automatically on the
 next Open WebUI startup. The one-time marker
 `ai_stack.model_presets.big_chat_v1` tracks this change. The migration preserves
 custom names, prompts, sampling settings and existing grants; it verifies read
 access to the shared base model before recording completion. Downloads now
-prefetch only the shared chat model, the image-prompt model and the ComfyUI assets.
+prefetch the shared chat model, Small and the ComfyUI assets.
 Previously cached model files are not automatically deleted.
 
 The script updates only presets bearing its management marker and refuses to
@@ -1466,7 +1453,7 @@ sudo docker compose restart openwebui
 ```
 
 Wait until ComfyUI and Open WebUI are healthy before running the two Python
-commands. `apply_qwen_images.py` replaces the generation/editing and prompt-task settings
+commands. `apply_qwen_images.py` updates the generation/editing and background task settings
 in the initialized Open WebUI database, using the image switches, model names,
 sizes and generation steps from the container environment. It also adds the managed
 API connections; chat models, users and unrelated settings are retained. It uses the current Open WebUI per-key config API. With an older
@@ -1499,8 +1486,7 @@ WebUI logs for model loading, missing model files or VRAM errors.
 The existing Open WebUI document defaults remain hybrid retrieval, five results,
 1,000-character chunks and 150-character overlap. Existing chunks require
 re-indexing to change their split sizes. Use HTTPS through NGINX on port 8443;
-new accounts default to `pending`, and image prompt rewriting is enabled by the
-example configuration (saved admin settings can override that default).
+new accounts default to `pending`.
 
 References: [ComfyUI Qwen nodes](https://github.com/Comfy-Org/ComfyUI/blob/v0.37.0/comfy_extras/nodes_qwen.py),
 [GGUF loader](https://github.com/leejet/ComfyUI-GGUF/blob/main/loader.py),

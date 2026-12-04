@@ -1,4 +1,4 @@
-"""Apply Qwen image, prompt-task and managed connection settings to Open WebUI.
+"""Apply Qwen image workflows, background task settings and managed connections.
 
 Run inside the current Open WebUI container, then restart it to clear caches.
 """
@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from start import load_workflows, TASK_PROMPTS, TASK_MODEL_PARAMS
+from apply_openwebui_parameters import migrate_image_prompt_defaults
 
 
 # These per-key writes replace the managed image configuration on every run.
@@ -20,7 +21,6 @@ def settings():
         "task.model.params": TASK_MODEL_PARAMS,
         **{key: template for _, key, template in TASK_PROMPTS},
         "image_generation.enable": os.environ.get("ENABLE_IMAGE_GENERATION", "true").lower() == "true",
-        "image_generation.prompt.enable": os.environ.get("ENABLE_IMAGE_PROMPT_GENERATION", "true").lower() == "true",
         "image_generation.engine": "comfyui",
         "image_generation.model": os.environ.get("IMAGE_GENERATION_MODEL", "qwen-image-2.1-Q4_K_M.gguf"),
         "image_generation.size": os.environ.get("IMAGE_SIZE", "1024x1024"),
@@ -63,6 +63,7 @@ async def main():
     except ImportError as error:
         raise RuntimeError("Update Open WebUI or import the Qwen workflows in Admin Settings > Images; this build lacks the per-key config API.") from error
     await Config.upsert({**settings(), **await connection_settings(Config)})
+    await migrate_image_prompt_defaults(Config)
     print("Qwen generation and editing settings saved. Restart Open WebUI and refresh the browser.")
 
 

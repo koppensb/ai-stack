@@ -130,10 +130,6 @@ updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
            'LLAMA_CPP_R9700_PATCHES': r9700_patches,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
-# Enable prompt generation when introducing the dedicated image-prompt service.
-# Later installer runs preserve an intentional disable in the deployed .env.
-if not {'LLAMA_CPP_SMALL_CTX_SIZE', 'LLAMA_CPP_IMAGE_CTX_SIZE'} & present_names:
-    updates['ENABLE_IMAGE_PROMPT_GENERATION'] = 'true'
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.
 if values.get('IMAGE_GENERATION_MODEL') == 'flux2-dev-Q4_K_M.gguf':
     updates['IMAGE_GENERATION_MODEL'] = 'qwen-image-2.1-Q4_K_M.gguf'
