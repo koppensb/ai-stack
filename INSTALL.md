@@ -360,6 +360,9 @@ differs from the bundled manifest fails explicitly. Custom image workflows need
 a corresponding download manifest. The plan lists immutable URLs, byte sizes and SHA-256
 digests. Each run verifies existing image files, resumes interrupted downloads
 and replaces a mismatched file only after verifying its replacement.
+If curl reports an HTTP/2 framing or stream error (16 or 92), the downloader
+retries the affected file over HTTP/1.1 from its saved byte offset. If the
+transfer still fails, keep the `.part` file and rerun the installer.
 
 ## Optional local video generation
 

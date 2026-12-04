@@ -74,30 +74,35 @@ def download_image_asset(directory, asset):
         print('Verified existing: ' + asset.path, flush=True)
         return
     partial = target.with_name(target.name + '.part')
-    if partial.exists() and partial.stat().st_size >= asset.size:
-        if asset.matches(partial):
-            partial.replace(target)
-            return
-        partial.unlink()
-    # A legacy partial may belong to a different revision. Retry from zero once
-    # if its resumed contents do not match. Network errors retain resumable bytes.
-    resume = partial.exists() and partial.stat().st_size > 0
+    http_options = []
     while True:
-        print('Downloading: ' + asset.path, flush=True)
-        result = subprocess.run(['curl', '--fail', '--location', '--retry', '5',
+        offset = partial.stat().st_size if partial.exists() else 0
+        if offset >= asset.size:
+            if asset.matches(partial):
+                partial.replace(target)
+                return
+            partial.unlink()
+            offset = 0
+        print(f'Downloading {asset.path} from byte {offset}', flush=True)
+        result = subprocess.run(['curl', *http_options, '--fail', '--location', '--retry', '5',
                                  '--continue-at', '-', '--output', str(partial), asset.url])
-        if resume and result.returncode == 33:  # Server refused the requested range.
-            partial.unlink(missing_ok=True)
-            resume = False
+        if result.returncode in (16, 92) and not http_options:
+            # A fresh curl process recalculates the Range from bytes already on disk.
+            print(f'curl error {result.returncode} for {asset.path}; retrying with HTTP/1.1.', flush=True)
+            http_options = ['--http1.1']
             continue
-        result.check_returncode()
+        if offset and result.returncode == 33:  # Server refused the requested range.
+            partial.unlink(missing_ok=True)
+            continue
+        if result.returncode:
+            raise SystemExit(f'Download failed for {asset.path} (curl exit {result.returncode}). '
+                             'Rerun the installer to resume any saved .part file.')
         if asset.matches(partial):
             partial.replace(target)
             return
         partial.unlink(missing_ok=True)
-        if not resume:
+        if not offset:
             raise ValueError(f'Size or SHA-256 mismatch for {asset.path}; download was discarded.')
-        resume = False
 
 
 def download_image_models(directory, assets):
