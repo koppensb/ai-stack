@@ -513,15 +513,15 @@ Review the following settings before deployment:
 - Change `config/llama-cpp/models.ini` to select other models or quantizations.
 - Set `LLAMA_CPP_MODELS_MAX` in `.env` if more than one model may stay loaded.
 - Set `AMD_VISIBLE_DEVICES` and `GPU_INDEX` when the VM exposes multiple GPUs.
-- Adjust `LLAMA_CPP_CTX_SIZE`, batch sizes, and `RESERVE_VRAM_MB` to fit the
-  available VRAM. The defaults are optimized for a large-memory GPU.
+- llama.cpp sizes Big's context at model load. Set `LLAMA_CPP_SMALL_CTX_SIZE`
+  in `.env` to choose Small's context in tokens (default 32,768 on CPU and GPU).
 - `COMFYUI_URL` defaults to `http://comfyui:8188`; the included ComfyUI service
   is already attached to `backend-net`. If it is unavailable, automatic VRAM
   discovery can fall back to AMD SMI, ROCm SMI, or sysfs.
 
 ### Concurrent chats in Open WebUI
 
-`LLAMA_CPP_PARALLEL=2` allows two requests to the same main-router model to
+`LLAMA_CPP_PARALLEL=4` (the template default) allows four requests to the same main-router model to
 run concurrently, including separate chats from the same user. Continuous
 batching is explicitly enabled. Coding, Allround and Creativ share this model
 and its slots; extra requests wait for a free slot. `LLAMA_CPP_MODELS_MAX=1`
@@ -531,11 +531,8 @@ The previous configuration hardcoded `--parallel 1`, serializing requests.
 The dedicated image-prompt/task service still uses one slot, so its title,
 image-prompt and other background tasks may queue independently.
 
-With fixed slots and the default non-unified KV cache, the total
-`LLAMA_CPP_CTX_SIZE=65536` is split into 32768 tokens per slot (prompt plus
-output). To retain 65536 tokens per slot with two slots, set the total to
-131072 only if sufficient VRAM is available. Concurrent generation shares GPU
-capacity and does not promise unchanged speed per chat. See the
+Big's slots share the unified KV cache. After the first request loads Big,
+check `docker compose logs llama-cpp` for the effective context size. See the
 [llama.cpp server options](https://github.com/ggml-org/llama.cpp/tree/master/tools/server).
 
 For an existing deployment, copy the updated Compose file and add

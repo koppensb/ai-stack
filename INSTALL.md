@@ -89,14 +89,11 @@ changes, rerun the installer to build and lock the matching image. CPU mode
 compiles native instructions for the inference host or VM, so build it on
 that machine.
 
-The installer adds 32,768 tokens to Big's shared context budget when Small runs
-on CPU. With the default baseline of 163,858 tokens, CPU mode sets
-`LLAMA_CPP_CTX_SIZE=196626`; GPU mode restores 163,858. Existing deployments
-adopt their current context size as `LLAMA_CPP_BASE_CTX_SIZE` on the first update.
-Later runs derive the effective value from this baseline, so the bonus never
-accumulates. Edit `LLAMA_CPP_BASE_CTX_SIZE` to tune the baseline, then rerun the
-installer. The extra budget is shared across Big's slots.
-
+llama.cpp selects Big's context size when it loads the model. Older deployments
+may keep `LLAMA_CPP_BASE_CTX_SIZE` and `LLAMA_CPP_CTX_SIZE` in their saved
+`.env`. These entries are ignored. Small uses `LLAMA_CPP_SMALL_CTX_SIZE` in
+both device profiles (default 32,768 tokens). Recreate `llama-cpp-small`
+after changing this value.
 
 ## What the installer does
 

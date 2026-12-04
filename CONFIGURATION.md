@@ -210,11 +210,7 @@ router reachability. `/targets.json` lists only loaded models. Prometheus inject
 These are observations of the current settings, not changes made by the comment
 review:
 
-- The installer derives Big's `LLAMA_CPP_CTX_SIZE` from
-  `LLAMA_CPP_BASE_CTX_SIZE`, adding 32,768 tokens when Small uses CPU and restoring
-  the baseline when Small uses GPU. Existing deployments retain their current
-  context as the initial baseline. Repeated updates do not accumulate additions.
-  This is the shared KV context budget across the main router's slots.
+- The main router and Big preset leave context sizing to llama.cpp at model load.
 - `LLAMA_CPP_BACKEND` selects `rocm` (default for existing and new installations)
   or `vulkan` for Big and GPU-mode Small. The Vulkan image includes the Mesa
   Radeon driver. Use the installer's `--llama-backend` option to switch,
@@ -285,11 +281,11 @@ Allround and Image Generation already use native function calling.
 | Setting | Default | Reason |
 | --- | --- | --- |
 | `ENABLE_CONTEXT_COMPACTION` | `true` | Summarize older history automatically |
-| `CONTEXT_COMPACTION_MODEL` | `Big` | Long histories need the main model's context; `Small` has only 16,384 tokens |
+| `CONTEXT_COMPACTION_MODEL` | `Big` | Use the main model to summarize long histories |
 | `CONTEXT_COMPACTION_TOKEN_THRESHOLD` | `65536` | 64K trigger for normal chats |
 | `CONTEXT_COMPACTION_TOKEN_CAP` | `81920` | 80K ceiling for per-model overrides |
 | `CONTEXT_COMPACTION_RETENTION_PERCENTAGE` | `40` | Retain recent messages verbatim, aligned to conversation/tool rounds |
-| `OPENWEBUI_SMALL_COMPACTION_THRESHOLD` | `8192` | Earlier trigger for the `Small` base model and Image Generation preset |
+| `OPENWEBUI_SMALL_COMPACTION_THRESHOLD` | `24576` | Earlier trigger for the `Small` base model and Image Generation preset |
 
 The small-model threshold is a stack setting written to Open WebUI's model
 parameter `compact_token_threshold`. The cap bounds thresholds, not total prompt
@@ -300,18 +296,10 @@ Summary output is capped at 2,048 tokens through `TASK_MODEL_PARAMS.max_tokens`;
 Open WebUI 0.12.0 shares these parameters with other background tasks, so their
 outputs receive the same cap. Normal chat output limits remain unchanged.
 
-The main llama.cpp router keeps `LLAMA_CPP_PARALLEL=4` and a total context pool
-of `196608` tokens (192K). Explicit `--kv-unified` lets the usual one or two
-active requests share that pool instead of reserving four fixed 49,152-token
-partitions. Two 64K chats leave approximately 64K for growth, generation and
-summary requests; two chats at the 80K override ceiling leave only 32K. These
-are planning margins, not admission guarantees. Compaction itself uses a slot
-and can overlap other work. Existing cached prefixes, long responses and large
-tool outputs also consume capacity. Four short/medium chats remain possible;
-four simultaneous 64K histories do not fit in 192K. For sustained four-way long
-chats, lower both threshold and cap to `32768` before the load, or limit active
-long chats. Merely having idle slots does not increase GPU memory consumption
-by allocating another full 192K pool per slot.
+Big's parallel slots share the unified KV cache. To assess headroom for
+concurrent chats and summarization, check the context size reported by
+llama.cpp after Big loads. Open WebUI's thresholds control when it summarizes
+a chat independently of llama.cpp's context allocation.
 
 Compaction is not a hard overflow guard: a huge new message or tool result can
 overshoot the threshold; very short histories may not have a valid split point.
@@ -355,7 +343,7 @@ docker compose restart openwebui
 ```
 
 Check Admin Settings > Interface for the compaction settings, the Small/Image
-Generation advanced parameters for the 8K threshold, and the llama.cpp logs
+Generation advanced parameters for the configured threshold, and the llama.cpp logs
 for unified KV configuration. Refresh the model list after the initial migration.
 A live check should include a long chat, a native tool loop and two concurrent
 chats. This repository's local checks do not replace that GPU-backed validation.
