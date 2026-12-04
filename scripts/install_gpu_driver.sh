@@ -9,7 +9,7 @@ GPU_DRIVER_SERIES=${GPU_DRIVER_SERIES_OVERRIDE:-$GPU_DRIVER_SERIES}
 
 gpu_validate_series() {
   [[ "$GPU_DRIVER_SERIES" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ||
-    die 'Invalid GPU driver series: use a release such as 31.50 or 31.60.'
+    die 'Invalid GPU driver series: use a release such as 31.60 or 31.70.'
 }
 
 gpu_repository_versions() {
@@ -83,7 +83,7 @@ gpu_check_platform() {
 }
 
 gpu_pci_target() {
-  # Conservative subset of the ROCm 10.1 Radeon matrix; PCI IDs from pciutils.
+  # Conservative subset of the ROCm 10.2 Radeon matrix; PCI IDs from pciutils.
   case "$1" in
     0x7550|0x7551) printf 'gfx1201\n' ;; # Navi 48: RX 9070 / AI PRO R9700
     0x7590) printf 'gfx1200\n' ;;        # Navi 44

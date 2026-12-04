@@ -6,39 +6,90 @@ No inference or GPU model loading is performed. Credentials stay in Compose.
 """
 import argparse
 import configparser
+from dataclasses import dataclass
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 
 
-# One diffusion model serves generation and editing; the encoder includes vision.
+@dataclass(frozen=True)
+class ImageAsset:
+    path: str
+    url: str
+    size: int
+    sha256: str
+
+    def matches(self, path):
+        if not path.is_file() or path.stat().st_size != self.size:
+            return False
+        digest = hashlib.sha256()
+        with path.open('rb') as data:
+            for block in iter(lambda: data.read(4 * 1024 * 1024), b''):
+                digest.update(block)
+        return digest.hexdigest() == self.sha256
+
+
+# Immutable Hub revisions and the size and SHA-256 from each Git LFS pointer.
 IMAGE_ASSETS = (
-    ('unet/qwen-image-2.1-Q4_K_M.gguf',
-     'https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/main/qwen-image-2.1-Q4_K_M.gguf'),
-    ('text_encoders/qwen3vl_8b_bf16.safetensors',
-     'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_bf16.safetensors'),
-    ('vae/qwen_image_2.1_vae_bf16.safetensors',
-     'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors'),
+    ImageAsset('unet/qwen-image-2.1-Q4_K_M.gguf',
+               'https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/'
+               '555910acb97a01200a9790ceb81fd54c0a29e5cb/qwen-image-2.1-Q4_K_M.gguf',
+               4199565024, '631d532e7ca71e8d90a87c71d3699761a812039d22e3370e87498d87754660fe'),
+    ImageAsset('text_encoders/qwen3vl_8b_bf16.safetensors',
+               'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/'
+               '444f11597eae3895985f23d846e5fda6a68c4b9d/text_encoders/qwen3vl_8b_bf16.safetensors',
+               17534334616, '68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9'),
+    ImageAsset('vae/qwen_image_2.1_vae_bf16.safetensors',
+               'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/'
+               '8150226f50722886a275fa08e7b1fdf961732502/vae/qwen_image_2.1_vae_bf16.safetensors',
+               675509688, 'bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9'),
 )
+
+
+def download_image_asset(directory, asset):
+    target = directory / asset.path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if asset.matches(target):
+        print('Verified existing: ' + asset.path, flush=True)
+        return
+    partial = target.with_name(target.name + '.part')
+    if partial.exists() and partial.stat().st_size >= asset.size:
+        if asset.matches(partial):
+            partial.replace(target)
+            return
+        partial.unlink()
+    # A legacy partial may belong to a different revision. Retry from zero once
+    # if its resumed contents do not match. Network errors retain resumable bytes.
+    resume = partial.exists() and partial.stat().st_size > 0
+    while True:
+        print('Downloading: ' + asset.path, flush=True)
+        result = subprocess.run(['curl', '--fail', '--location', '--retry', '5',
+                                 '--continue-at', '-', '--output', str(partial), asset.url])
+        if resume and result.returncode == 33:  # Server refused the requested range.
+            partial.unlink(missing_ok=True)
+            resume = False
+            continue
+        result.check_returncode()
+        if asset.matches(partial):
+            partial.replace(target)
+            return
+        partial.unlink(missing_ok=True)
+        if not resume:
+            raise ValueError(f'Size or SHA-256 mismatch for {asset.path}; download was discarded.')
+        resume = False
 
 
 def download_image_models(directory):
     directory = Path(directory)
-    for relative, url in IMAGE_ASSETS:
-        target = directory / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # Nonempty completed files are trusted, not checksum-verified. Delete a
-        # corrupt completed file explicitly; .part files resume after interruption.
-        if target.is_file() and target.stat().st_size:
-            print('Already present: ' + relative, flush=True)
-            continue
-        print('Downloading: ' + relative, flush=True)
-        partial = target.with_name(target.name + '.part')
-        subprocess.run(['curl', '--fail', '--location', '--retry', '5',
-                        '--continue-at', '-', '--output', str(partial), url], check=True)
-        # Publish the final filename only after curl reports successful completion.
-        partial.replace(target)
+    directory.mkdir(parents=True, exist_ok=True)
+    # Manual prefetch and the installer share partial files in the same model tree.
+    with (directory / '.ai-stack-download.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for asset in IMAGE_ASSETS:
+            download_image_asset(directory, asset)
 
 
 def flag(value):
@@ -110,7 +161,8 @@ def main():
             for name, flags in chat_plan(root/f'config/{service}/models.ini')]
     for service, name, _ in plan:
         print('Chat model: ' + name, flush=True)
-    print('Image assets: Qwen Image 2.1 shared generation/editing model, Qwen3-VL encoder and VAE', flush=True)
+    for asset in IMAGE_ASSETS:
+        print(f'{asset.path}: {asset.size} bytes, SHA-256 {asset.sha256}\n  {asset.url}', flush=True)
     if args.plan:
         return
     command = compose_command(root)

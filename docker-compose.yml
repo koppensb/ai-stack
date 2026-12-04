@@ -39,7 +39,7 @@ services:
     build:
       context: .
       dockerfile: comfyui_rocm.dockerfile
-      # Resolve the latest release again on every build.
+      # Direct builds can use moving refs. The prepared commit override enables caching.
       no_cache: true
       args:
         ROCM_PYTORCH_IMAGE: ${COMFYUI_ROCM_PYTORCH_IMAGE:?Set COMFYUI_ROCM_PYTORCH_IMAGE in .env (see .env.example)}
@@ -71,6 +71,8 @@ services:
     build: &llama-build
       context: .
       dockerfile: llama_cpp_rocm.dockerfile
+      # Direct builds can use moving refs. The prepared commit override enables caching.
+      no_cache: true
       target: gpu-${LLAMA_CPP_BACKEND-rocm}
       args:
         ROCM_GFX_TARGETS: ${ROCM_GFX_TARGETS:?Set ROCM_GFX_TARGETS in .env (see .env.example)}
@@ -468,7 +470,6 @@ services:
       WHISPER_MODEL_AUTO_UPDATE: "${WHISPER_MODEL_AUTO_UPDATE:-true}"
       WHISPER_MODEL_DIR: /app/backend/data/cache/whisper/models
       ENABLE_BASE_MODELS_CACHE: ${ENABLE_BASE_MODELS_CACHE:-true}
-      ENABLE_EVALUATION_ARENA_MODELS: ${ENABLE_EVALUATION_ARENA_MODELS:-false}
       DEFAULT_INTERFACE_SETTINGS: '{"terminalFileDisplay":"inline"}'
       ENABLE_CONTEXT_COMPACTION: ${ENABLE_CONTEXT_COMPACTION:-true}
       CONTEXT_COMPACTION_MODEL: ${CONTEXT_COMPACTION_MODEL:-Big}

@@ -6,7 +6,7 @@
 
 The stack includes llama.cpp, Open WebUI, Open Terminal, ComfyUI, SearXNG web search, and observability services.
 ComfyUI is configured to build from
-`rocm/pytorch:rocm10.1.0_ubuntu26.04_py3.14_pytorch_release_2.14.0`, with
+`rocm/pytorch:rocm10.2.0_ubuntu26.04_py3.14_pytorch_release_2.15.0`, with
 the latest stable ComfyUI release and bundled ComfyUI-GGUF nodes.
 
 ---
@@ -268,9 +268,9 @@ VM after configuring GPU passthrough:
 sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --install-gpu-driver
 ```
 
-It installs the selected AMD driver release (default 31.50) from the signed AMD repository, matching kernel
+It installs the selected AMD driver release (default 31.60) from the signed AMD repository, matching kernel
 headers/DKMS and the host `rocminfo` diagnostic package. Application ROCm libraries
-remain in the Docker images. Select another release with `--gpu-driver-series 31.60`
+remain in the Docker images. Select another supported release with `--gpu-driver-series 31.70`
 or change `GPU_DRIVER_SERIES` in `scripts/install_gpu_driver.sh`. A working driver
 is reused only if its package can be verified against the selected release.
 A mismatch stops installation; it does not trigger an automatic upgrade or downgrade.
@@ -286,7 +286,7 @@ manual enrollment. The installer never initiates a reboot itself.
 For the exact GPU allowlist, prerequisites, restart behavior and limitations, see
 [optional host GPU installation](INSTALL.md#optional-host-gpu-driver-installation).
 Other host configurations require manual preparation following AMD's
-[driver installation guide](https://instinct.docs.amd.com/projects/amdgpu-docs/en/docs-31.50.0/install/detailed-install/package-manager/package-manager-ubuntu.html)
+[driver installation guide](https://instinct.docs.amd.com/projects/amdgpu-docs/en/docs-31.60.0/install/detailed-install/package-manager/package-manager-ubuntu.html)
 and [compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html).
 For manual non-root host GPU access, add the intended user to `render` and `video`
 and log in again. The installer itself runs as root.
@@ -586,7 +586,8 @@ After copying the updated Dockerfile and coordinator to the GPU host, apply this
 fix from `/opt/ai-stack` (a container restart alone does not install the worker patch):
 
 ```bash
-docker compose build comfyui
+sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-builds
+sudo docker compose -f docker-compose.yml -f compose.install.yml build comfyui
 docker compose up -d --no-deps --force-recreate comfyui llama-metrics-discovery
 docker compose logs --since=10m comfyui llama-metrics-discovery llama-cpp
 ```
@@ -723,7 +724,8 @@ build, determine the GPU target with `rocminfo`, then build with
 
 ```bash
 sudo nano .env
-sudo docker compose build llama-cpp llama-cpp-small comfyui openwebui
+sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-builds
+sudo docker compose -f docker-compose.yml -f compose.install.yml build llama-cpp llama-cpp-small comfyui openwebui
 # Derive the browser version from that freshly built WebUI image.
 sudo python3 scripts/prepare_playwright.py --root "$PWD"
 sudo docker compose -f docker-compose.yml -f compose.playwright.json build playwright
@@ -733,8 +735,9 @@ sudo python3 scripts/verify_playwright.py --root "$PWD"
 
 Set `ROCM_GFX_TARGETS` to the detected GPU target and `LLAMA_CPP_REF` to a tested
 llama.cpp commit or tag. The base Compose file maps both build arguments from
-`.env`. The installer also maintains `compose.install.yml` for compatibility
-with existing service commands; it references the same `.env` variables.
+`.env`. The preparation step writes the resolved source commits to
+`compose.install.yml`. Include this file when rebuilding to reuse cached layers.
+The installer prepares it automatically on every update.
 
 The isolated Playwright browser is also built locally. Its package version and
 upstream base-image digest are generated from the actual WebUI image; never rebuild
@@ -744,27 +747,27 @@ The installer automates this sequence. For manual upgrades, recreate WebUI/brows
 proxy, run `python /etc/openwebui/apply_openwebui_parameters.py --browser-loader-only`
 inside WebUI, then restart WebUI to clear cached saved settings.
 
-ComfyUI defaults to ROCm 10.0, Ubuntu 26.04, PyTorch 2.13.0 and Python 3.14,
+ComfyUI defaults to ROCm 10.2.0, Ubuntu 26.04, PyTorch 2.15.0 and Python 3.14,
 with the latest stable ComfyUI release. Its container uses the AMD runtime and is attached
 only to the internal `backend-net`; install dependencies during the image build
 and place models in the host's persistent model directories. The Dockerfile
 provides a health check against `/system_stats`.
 
 The large ROCm base image makes the first build take some time and disk space.
-Compose always builds `comfyui_rocm:latest`, resolves GitHub's latest stable
-ComfyUI release, and disables the build cache so an older checkout cannot be reused.
-Legacy `COMFYUI_REF` and `COMFYUI_IMAGE_TAG` entries in `.env` are ignored.
-To update ComfyUI, run:
+Before building, the installer resolves the latest stable ComfyUI release and
+the configured GGUF node revision to immutable commits. To refresh the commits
+and rebuild a manual deployment from its working directory, run:
 
 ```bash
-sudo docker compose build --pull comfyui
+sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-builds
+sudo docker compose -f docker-compose.yml -f compose.install.yml build --pull comfyui
 sudo docker compose up -d --no-deps comfyui
 ```
 
-The installer also resolves the latest release on each build. A container restart
-or `docker compose up` without a build keeps the existing image; running containers
-do not update themselves. The guarded VRAM handoff patch still stops the build if
-an upstream worker change is incompatible.
+Reusing the prepared override rebuilds the same sources. The inventory records
+their commits when you run the image-lock step. A plain build without the
+override still resolves moving sources with caching disabled. The guarded VRAM
+handoff patch stops the build if an upstream worker change is incompatible.
 The ROCm base image remains controlled by `COMFYUI_ROCM_PYTORCH_IMAGE` in `.env`.
 Do not
 replace the ROCm-provided Torch packages with packages from the regular PyPI
@@ -795,15 +798,15 @@ load a second copy.
 After updating the stack files, rebuild and recreate ComfyUI on the GPU host:
 
 ```bash
-sudo docker compose up -d --build --no-deps comfyui
+sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-builds
+sudo docker compose -f docker-compose.yml -f compose.install.yml build comfyui
+sudo docker compose up -d --no-deps comfyui
 sudo docker compose logs --tail=100 comfyui
 sudo docker compose exec -T comfyui python3 -c 'import json, urllib.request; nodes = json.load(urllib.request.urlopen("http://localhost:8188/object_info")); assert "UnetLoaderGGUF" in nodes and "CLIPLoader" in nodes and "TextEncodeQwenImage21" in nodes; print("GGUF loaders available")'
 ```
 
 `COMFYUI_GGUF_REF` defaults to `main`; set it to a commit SHA in `.env` for
-reproducible builds. To refresh an unpinned `main` checkout, rebuild with
-`sudo docker compose build --no-cache comfyui` and then run
-`sudo docker compose up -d --no-deps comfyui`.
+reproducible builds. To refresh `main`, repeat the preparation and build commands above.
 
 ## 6. Validate and Start
 
@@ -1419,9 +1422,9 @@ The installer downloads these three files through `scripts/download_models.py`:
 - `vae/qwen_image_2.1_vae_bf16.safetensors`
 
 The BF16 encoder includes the vision components; no separate vision projector is
-needed. It is larger than the previous quantized encoder. The installer retains
-completed files and resumes interrupted `.part` downloads. Previously cached
-models are not deleted automatically. ComfyUI v0.37.0 includes the required nodes;
+needed. It is larger than the previous quantized encoder. The installer verifies
+file sizes and SHA-256 digests and resumes interrupted `.part` downloads.
+Previously cached models are not deleted automatically. ComfyUI v0.37.0 includes the required nodes;
 the build checks for the new encoder node and GGUF architecture support.
 
 For automated migration, run the updated installer with `--update-files` from
@@ -1444,7 +1447,8 @@ Then run:
 
 ```bash
 sudo docker compose --env-file .env config --quiet
-sudo docker compose build --no-cache comfyui
+sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-builds
+sudo docker compose -f docker-compose.yml -f compose.install.yml build comfyui
 sudo docker compose up -d --no-deps --force-recreate comfyui openwebui searxng nginx
 sudo docker compose exec -T openwebui python -c 'import sys; sys.path.insert(0, "/etc/openwebui"); exec(compile(sys.stdin.read(), "<setup>", "exec"))' < /path/to/ai-stack/config/openwebui/verify_qwen_workflows.py
 sudo docker compose exec -T openwebui python -c 'import sys; sys.path.insert(0, "/etc/openwebui"); exec(compile(sys.stdin.read(), "<setup>", "exec"))' < /path/to/ai-stack/config/openwebui/apply_qwen_images.py
@@ -1557,8 +1561,8 @@ and `data/` before upgrades.
 - `docker compose exec -T llama-cpp llama-server --list-devices` lists a GPU
   for the configured backend (`ROCm`/`HIP` or `Vulkan`).
 - `docker compose config --quiet` succeeds.
-- All ten Compose services are running and the gateway endpoints respond.
-- ComfyUI responds through NGINX on TLS port 8444 and reports a ROCm-enabled
+- All 13 Compose services are running and the gateway endpoints respond.
+- ComfyUI responds through NGINX on the configured TLS port (default 8444) and reports a ROCm-enabled
   PyTorch build.
 - At least one configured model can answer an authenticated chat request.
 - The provisioned Grafana dashboard is available and Prometheus parses its rules.

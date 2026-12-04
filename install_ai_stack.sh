@@ -205,16 +205,8 @@ export AI_INSTALL_LLAMA_BACKEND="$LLAMA_BACKEND"
 export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX" AI_INSTALL_REF="$LLAMA_REF"
 python3 "$SOURCE/scripts/configure_install.py"
 
-# Keep the legacy override for existing installer/systemd commands.
-# Build values live in .env and are also mapped by the base Compose file.
-cat > compose.install.yml <<'EOF'
-services:
-  llama-cpp:
-    build:
-      args:
-        ROCM_GFX_TARGETS: ${ROCM_GFX_TARGETS:?Set ROCM_GFX_TARGETS in .env (see .env.example)}
-        LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF in .env (see .env.example)}
-EOF
+# Resolve moving source refs before Docker evaluates its build cache.
+python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET" --prepare-builds
 install -d -m 0750 data/{grafana,prometheus,openwebui,terminals,llama-cpp,comfyui,searxng,search-gateway}
 chown 65534:65534 data/search-gateway
 install -d -m 0750 data/comfyui/{input,output,user,models,custom_nodes}
@@ -301,15 +293,7 @@ if ((START)); then
     compose ps -a
     die "Services are not ready. In $TARGET, check logs with docker compose -f docker-compose.yml -f compose.install.yml logs."
   fi
-  # Verify ComfyUI directly as well as its inherited Dockerfile health check.
-  comfy_ready=0
-  for ((attempt=0; attempt<60; attempt++)); do
-    if compose exec -T comfyui python3 -m urllib.request http://localhost:8188/system_stats >/dev/null 2>&1; then
-      comfy_ready=1; break
-    fi
-    sleep 5
-  done
-  ((comfy_ready)) || die 'ComfyUI did not respond within the readiness checks.'
+  # Compose waited for the ComfyUI HTTP health check. Verify its GPU separately.
   compose exec -T comfyui python3 - < "$SOURCE/scripts/verify_comfyui_gpu.py"
   curl -kfsS --retry 10 --retry-delay 3 --retry-all-errors --max-time 15 https://localhost:8443/health >/dev/null
   compose exec -T openwebui python /etc/openwebui/verify_qwen_workflows.py
@@ -333,6 +317,14 @@ if ((START)); then
 fi
 log 'Setup complete'
 printf 'Configuration and credentials: %s/.env (readable by root only)\n' "$TARGET"
-printf 'Open WebUI: https://<Host>:8443/ | Grafana: https://<Host>:8443/grafana/ (admin)\nComfyUI: https://<Host>:8444/ (HTTPS Basic auth; credentials in .env)\n'
+compose config --format json nginx | python3 -c '
+import json, sys
+
+origins = json.load(sys.stdin)["services"]["nginx"]["environment"]
+public, comfy = origins["PUBLIC_ORIGIN"], origins["COMFYUI_ORIGIN"]
+print(f"Open WebUI: {public}/")
+print(f"Grafana: {public}/grafana/ (admin)")
+print(f"ComfyUI: {comfy}/ (HTTPS Basic auth; credentials in .env)")
+'
 printf 'Terminal access: add trusted users to the Terminal-Zugriff group in Open WebUI.\n'
 printf 'Self-signed TLS: expect a browser warning. Model files are downloaded; VRAM loading happens on demand.\n'

@@ -4,11 +4,6 @@ ARG ROCM_PYTORCH_IMAGE=rocm/pytorch:rocm10.2.0_ubuntu26.04_py3.14_pytorch_releas
 FROM ${ROCM_PYTORCH_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
-# latest is resolved to the newest stable GitHub release during the build.
-# Compose disables cache reuse for this image; restarting a container does not
-# fetch source updates. A direct Docker build may explicitly select another ref.
-ARG COMFYUI_REF=latest
-ARG COMFYUI_GGUF_REF=main
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -30,6 +25,8 @@ WORKDIR /opt
 # The AMD base image already provides the matching ROCm builds of torch,
 # torchvision and torchaudio. A normal requirements install keeps them instead
 # of replacing them with incompatible wheels from PyPI.
+# The installer passes a full commit; direct builds can also select a release tag.
+ARG COMFYUI_REF=latest
 RUN git clone --filter=blob:none https://github.com/Comfy-Org/ComfyUI.git \
         /opt/ComfyUI \
     && cd /opt/ComfyUI \
@@ -46,6 +43,7 @@ RUN git clone --filter=blob:none https://github.com/Comfy-Org/ComfyUI.git \
 # The leejet fork supports the qwen_image21 GGUF architecture.
 # Keep bundled nodes outside the bind-mounted custom_nodes directory.
 # Dependencies are installed at build time: backend-net has no Internet access.
+ARG COMFYUI_GGUF_REF=main
 RUN git clone --filter=blob:none https://github.com/leejet/ComfyUI-GGUF.git \
         /opt/comfyui-bundled-nodes/ComfyUI-GGUF \
     && cd /opt/comfyui-bundled-nodes/ComfyUI-GGUF \

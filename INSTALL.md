@@ -126,13 +126,13 @@ release, including when the flag is present. A loaded driver with only
 `rocminfo` missing receives the diagnostic package without driver replacement.
 
 Automatic bootstrap currently covers this deliberate subset of the
-[ROCm 10.1 compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html):
+[ROCm 10.2 compatibility matrix](https://rocm.docs.amd.com/en/docs-10.2.0/compatibility/compatibility-matrix.html):
 
 | Component | Automatic installation |
 | --- | --- |
 | Host OS | Ubuntu 26.04 (`resolute`), amd64 |
 | Running kernel | Ubuntu GA `7.0.x-<ABI>-generic` |
-| Driver repository | Selected AMD release (default `31.50`); exact `amdgpu-dkms` package from that repository |
+| Driver repository | Selected AMD release (default `31.60`); exact `amdgpu-dkms` package from that repository |
 | Navi 48 / gfx1201 | PCI IDs `1002:7550`, `1002:7551` (RX 9070 family / AI PRO R9700) |
 | Navi 44 / gfx1200 | PCI ID `1002:7590` |
 | Navi 31 / gfx1100 | PCI IDs `1002:7448`, `7449`, `744a`, `744b`, `744c`, `745e` |
@@ -147,7 +147,7 @@ working installations. No kernel upgrade, PCI rebinding or Proxmox configuration
 is performed. With passthrough, run the installer **inside the Ubuntu VM**, not
 on the Proxmox host or inside a container.
 
-The helper follows AMD's [31.50 Ubuntu package-manager instructions](https://instinct.docs.amd.com/projects/amdgpu-docs/en/docs-31.50.0/install/detailed-install/package-manager/package-manager-ubuntu.html).
+The helper follows AMD's [31.60 Ubuntu package-manager instructions](https://instinct.docs.amd.com/projects/amdgpu-docs/en/docs-31.60.0/install/detailed-install/package-manager/package-manager-ubuntu.html).
 It uses a dedicated APT signing keyring and `signed-by`, installs matching kernel
 headers, DKMS and the driver, and takes the small `rocminfo` package and its HSA
 runtime dependencies from the configured Ubuntu repositories (`universe` must
@@ -158,21 +158,21 @@ Existing separate AMD driver repository definitions must be resolved manually.
 
 ### Selecting the driver release
 
-The central default is `GPU_DRIVER_SERIES=31.50` at the top of
-`scripts/install_gpu_driver.sh`. Changing it to `31.60` changes repository setup,
+The central default is `GPU_DRIVER_SERIES=31.60` at the top of
+`scripts/install_gpu_driver.sh`. Changing it to `31.70` changes repository setup,
 package selection, validation and messages together. Alternatively, override it
 for a run without modifying the source:
 
 ```bash
 sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 \
-  --install-gpu-driver --gpu-driver-series 31.60
+  --install-gpu-driver --gpu-driver-series 31.70
 ```
 
 `--gpu-driver-series` selects the release; `--install-gpu-driver` authorizes
 installation of missing packages. Supply the same selection again after reboot.
 The helper ignores an environment variable of the same name; it uses the central
 source default or the explicit command-line option, not the deployment `.env`.
-AMD 31.50 and 31.60 are listed for the current ROCm 10.1 Radeon matrix. Before
+AMD 31.60 and 31.70 are listed for the ROCm 10.2 Radeon matrix. Before
 selecting another release, verify its GPU, Ubuntu, kernel and container ROCm
 compatibility. This option does not expand the hardware/OS allowlist.
 
@@ -311,7 +311,7 @@ no API keys. The installer creates `data/search-gateway` for UID/GID 65534.
 
 ## Options, updates and retries
 
-- `--gpu-driver-series 31.60`: override the central driver release selection for
+- `--gpu-driver-series 31.70`: override the central driver release selection for
   this run. Existing mismatched drivers stop installation; migration is manual.
 - `--install-gpu-driver`: install missing GPU packages within the supported
   bootstrap scope above. May exit 20/21 and require a reboot/manual MOK enrollment.
@@ -356,8 +356,9 @@ The plan is offline. The second command uses the built llama.cpp image and the
 same bind-mounted cache as the router, then downloads the image assets. It
 resolves paths and environment through Compose. A configured image model that
 differs from the bundled manifest fails explicitly. Custom image workflows need
-a corresponding download manifest. Completed image files are reused and `.part`
-files resume; remove a corrupt completed file before retrying its download.
+a corresponding download manifest. The plan lists immutable URLs, byte sizes and SHA-256
+digests. Each run verifies existing image files, resumes interrupted downloads
+and replaces a mismatched file only after verifying its replacement.
 
 ## Open Terminal
 
@@ -425,9 +426,10 @@ compatibility or inference correctness. The installer performs live
 readiness, GPU visibility, workflow-schema and Prometheus checks on the host.
 The GPU bootstrap adds a small compute test; these checks do not perform model inference. Validate one chat completion, one image
 generation and one reference-image edit on the actual GPU after installation.
-Floating image tags and source branches can change. ComfyUI deliberately follows
-the latest stable release on each Compose build; record build output for diagnosis.
-Other configurable image/source references can be pinned for reproducibility.
+Before each install or update, the installer resolves the llama.cpp revision,
+latest stable ComfyUI release and GGUF node revision to commits. It builds with
+`compose.install.yml` so identical revisions can reuse Docker's cache. The
+image inventory records the built source commits. Boot uses the local image lock.
 
 ## Security update
 

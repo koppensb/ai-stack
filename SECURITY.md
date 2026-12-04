@@ -117,7 +117,8 @@ Microphone use is allowed for the WebUI origin only; camera/geolocation stay den
 
 After an explicit install/update, `scripts/lock_images.py` records all installed
 image IDs in `compose.image-lock.json`, plus original references and available
-registry digests in `image-inventory.json`. Neither file contains environment
+registry digests and the source commits of the prepared inference images in
+`image-inventory.json`. Neither file contains environment
 values or credentials. Installer runtime commands and systemd load the lock with
 pulling disabled. Manual commands must also include this override to use the lock:
 

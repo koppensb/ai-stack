@@ -597,10 +597,24 @@ async def migrate_image_prompt_defaults(config):
     await resolve(config.upsert({marker: True}))
 
 
+async def migrate_default_model(config):
+    """Correct the former bundled JSON string in the persisted model selection."""
+    key = "ui.default_models"
+    previous = '["ai-stack-allround"]'
+    if await resolve(config.get(key)) == previous:
+        selected = os.environ.get("DEFAULT_MODELS", "ai-stack-allround")
+        if selected == previous:
+            selected = "ai-stack-allround"
+        await resolve(config.upsert({key: selected}))
+        if await resolve(config.get(key)) != selected:
+            raise RuntimeError("Failed to migrate the default model selection; safe to retry.")
+
+
 async def bootstrap_once(models, users, form_type, config, grants=None):
     """Initialize once; migrate targeted defaults without resetting user edits."""
     await apply_browser_loader(config)
     await migrate_image_prompt_defaults(config)
+    await migrate_default_model(config)
     # Apply the fetch limit once to existing databases; preserve later admin edits.
     fetch_limit_key = "ai_stack.web_fetch_content_limit_v1"
     if not await resolve(config.get(fetch_limit_key)):
@@ -624,14 +638,6 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
             if await resolve(config.get(key)) != value:
                 raise RuntimeError(f"Failed to save {key}; safe to retry.")
         await resolve(config.upsert({whisper_key: True}))
-    # Disable Arena once for existing installations as well as new ones.
-    arena_key = "ai_stack.arena_disabled_v1"
-    if not await resolve(config.get(arena_key)):
-        enabled = os.environ.get("ENABLE_EVALUATION_ARENA_MODELS", "false").lower() == "true"
-        await resolve(config.upsert({"evaluation.arena.enable": enabled}))
-        if await resolve(config.get("evaluation.arena.enable")) is not enabled:
-            raise RuntimeError("Failed to save Arena setting; safe to retry.")
-        await resolve(config.upsert({arena_key: True}))
     # Apply the provider-list cache default once, including existing databases.
     base_cache_key = "ai_stack.base_models_cache_v1"
     if not await resolve(config.get(base_cache_key)):

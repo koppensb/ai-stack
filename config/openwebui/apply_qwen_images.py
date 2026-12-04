@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from start import load_workflows, TASK_PROMPTS, TASK_MODEL_PARAMS
-from apply_openwebui_parameters import migrate_image_prompt_defaults
+from apply_openwebui_parameters import migrate_default_model, migrate_image_prompt_defaults
 
 
 # These per-key writes replace the managed image configuration on every run.
@@ -63,6 +63,7 @@ async def main():
     except ImportError as error:
         raise RuntimeError("Update Open WebUI or import the Qwen workflows in Admin Settings > Images; this build lacks the per-key config API.") from error
     await Config.upsert({**settings(), **await connection_settings(Config)})
+    await migrate_default_model(Config)
     await migrate_image_prompt_defaults(Config)
     print("Qwen generation and editing settings saved. Restart Open WebUI and refresh the browser.")
 

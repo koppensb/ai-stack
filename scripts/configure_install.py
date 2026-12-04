@@ -103,6 +103,9 @@ strong_secret("COMFYUI_AUTH_PASSWORD", comfy_password, 24)
 template_names = re.findall(r'^([A-Z][A-Z0-9_]*)=', (source/'.env.example').read_text(), re.M)
 present_names = set(re.findall(r'^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=', original, re.M))
 updates = {name: values[name] for name in template_names if name not in present_names}
+# Open WebUI expects comma-separated model IDs. Migrate the former bundled value.
+if values.get('DEFAULT_MODELS') == '["ai-stack-allround"]':
+    updates['DEFAULT_MODELS'] = 'ai-stack-allround'
 # Preserve existing router tuning while renaming its deployment variables.
 for new_name, old_name in (
     ('LLAMA_CPP_SMALL_CTX_SIZE', 'LLAMA_CPP_IMAGE_CTX_SIZE'),
@@ -150,7 +153,7 @@ for name, value in updates.items():
     if any(c in value for c in "\n\r'"):
         raise SystemExit(f'{name}: the installer does not support line breaks or single quotes.')
 # Keep comments and unknown keys; collapse duplicate assignments for managed keys.
-retired_keys = {'LLAMA_CPP_R9700_PATCHES', 'LLAMA_CPP_UBATCH_SIZE'}
+retired_keys = {'LLAMA_CPP_R9700_PATCHES', 'LLAMA_CPP_UBATCH_SIZE', 'ENABLE_EVALUATION_ARENA_MODELS'}
 lines, seen = [], set()
 for line in original.splitlines():
     assignment = re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)

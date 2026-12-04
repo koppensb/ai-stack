@@ -50,9 +50,9 @@ reset presets after their initialization marker has been saved.
   be deployed. `apply_openwebui_parameters.py` is included because startup calls it.
 - `scripts/download_models.py` reads both router INI files, handles optional MTP
   or draft assets, and runs the built `llama download` command without starting
-  inference. Its `IMAGE_ASSETS` manifest supplies ComfyUI weights. Completed
-  nonempty image files are reused without checksum verification; `.part` files
-  resume and are renamed only after successful download.
+  inference. Its `IMAGE_ASSETS` manifest supplies ComfyUI weights. Each entry pins a Hub
+  revision, byte size and SHA-256 digest. The downloader verifies existing
+  files and resumed downloads before reusing or publishing them.
 - `config/openwebui/start.py` loads graph/mapping JSON into environment defaults,
   serializes the terminal connection, launches the preset helper, and replaces
   itself with the upstream startup process so shutdown signals reach it.
@@ -371,13 +371,12 @@ before recording `ai_stack.base_models_cache_v1`. Other settings and subsequent
 admin changes are preserved. Recreate Open WebUI to apply the deployment change.
 This caches the provider's model list, not model weights or chat responses.
 
-## Arena models
+## Default chat model
 
-`ENABLE_EVALUATION_ARENA_MODELS=false` disables Arena model comparisons by default.
-The startup helper also updates the persisted `evaluation.arena.enable` setting
-once for existing installations, with read-back verification before recording
-`ai_stack.arena_disabled_v1`. Saved Arena model definitions are retained; later
-admin changes survive normal restarts. Recreate Open WebUI to apply the change.
+`DEFAULT_MODELS=ai-stack-allround` selects Allround for users without their own
+default. Open WebUI accepts multiple model IDs separated by commas. The installer
+and bootstrap migrate the former bundled JSON string in the deployment and
+saved WebUI settings. Custom model selections are preserved.
 
 ## Built-in faster-whisper speech recognition
 
