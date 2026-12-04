@@ -100,38 +100,12 @@ services:
       - llama_cpp_api_key
 
     command:
-      # No single-model arguments: start llama-server in router mode.
-      - --models-max
-      - ${LLAMA_CPP_MODELS_MAX:?Set LLAMA_CPP_MODELS_MAX in .env (see .env.example)}
-      - --models-autoload
       - --models-preset
       - /etc/llama-cpp/models.ini
-
-      # These arguments are inherited by each model process.
-      - --gpu-layers
-      - ${LLAMA_CPP_GPU_LAYERS:?Set LLAMA_CPP_GPU_LAYERS in .env (see .env.example)}
-      - --split-mode
-      - none
-      - --main-gpu
-      - "0"
-      - --ctx-size
-      - ${LLAMA_CPP_CTX_SIZE:?Set LLAMA_CPP_CTX_SIZE in .env (see .env.example)}
-      - --batch-size
-      - ${LLAMA_CPP_BATCH_SIZE:?Set LLAMA_CPP_BATCH_SIZE in .env (see .env.example)}
-      - --ubatch-size
-      - ${LLAMA_CPP_UBATCH_SIZE:?Set LLAMA_CPP_UBATCH_SIZE in .env (see .env.example)}
-      # Reuse identical prompt prefixes while the model process remains loaded.
-      - --cache-prompt
-      - --cache-type-k
-      - q8_0
-      - --cache-type-v
-      - q8_0
-      - --flash-attn
-      - "on"
-      # Share the context pool so the usual 1-2 requests can use idle capacity.
-      # Four slots allow bursts; four long prompts can exhaust the shared pool.
-      - --kv-unified
-      # Concurrent chat requests per loaded model, across all users.
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
       - --parallel
       - ${LLAMA_CPP_PARALLEL:?Set LLAMA_CPP_PARALLEL in .env (see .env.example)}
       - --cont-batching
@@ -139,17 +113,13 @@ services:
       - "8"
       - --threads-batch
       - "8"
-      - --load-mode
-      - mmap
+      - --image-min-tokens
+      - "1024"
       - --metrics
       - --slots
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
       - --api-key-file
       - /run/secrets/llama_cpp_api_key
-
+      
     expose:
       - "8000"
 
