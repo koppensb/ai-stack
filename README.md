@@ -1185,7 +1185,12 @@ The installer can add Wan 2.2 TI2V-5B to the existing ROCm ComfyUI service.
 Choose `--wan-video on` when installing or updating. Both workflows load the
 [Unsloth Q5_K_M diffusion model](https://huggingface.co/unsloth/Wan2.2-TI2V-5B-GGUF)
 with the bundled GGUF loader and share the UMT5-XXL FP8 text encoder and Wan 2.2
-VAE. The initial setting produces a silent MP4 at 1280 × 704,
+VAE. The Wan prompt encoder runs on the CPU to leave GPU memory available for
+diffusion and VAE decoding. This uses host RAM and may increase prompt processing
+time. On a new video job, ComfyUI should log `CLIP/text encoder model load device: cpu`.
+For a customized Wan workflow, select `cpu` for the `device` input of its
+`CLIPLoader` and save it in the interface used to launch the job.
+The initial setting produces a silent MP4 at 1280 × 704,
 24 fps and 49 frames (about two seconds). [Installation and download size](INSTALL.md#optional-local-video-generation)
 
 1. Sign in as an admin, open a chat with **Allround**, enable **+ → Video** and

@@ -10,7 +10,7 @@
     "inputs": {
       "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
       "type": "wan",
-      "device": "default"
+      "device": "cpu"
     }
   },
   "39": {

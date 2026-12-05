@@ -66,8 +66,9 @@ reset presets after their initialization marker has been saved.
   `videos.connections` when `WAN_VIDEO` changes. It uses API graphs from
   `config/openwebui/wan22_*_to_video.json`. The editor graphs live in
   `config/comfyui/workflows/`. Change size, seconds, fps and connection grants in
-  the WebUI admin video settings. On upgrade, the helper recognizes both bundled FP16
-  graph versions and switches them to Unsloth Q5_K_M with tiled VAE decoding.
+  the WebUI admin video settings. On upgrade, the helper recognizes the bundled FP16
+  and Q5_K_M graphs and applies the Q5_K_M template with CPU prompt encoding
+  and tiled VAE decoding.
   A connection using its former default size receives 1280x704. Edited graphs
   and custom connection sizes are retained.
   Ordinary restarts preserve those edits. Turning
