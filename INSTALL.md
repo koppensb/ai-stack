@@ -384,9 +384,11 @@ video workflows and field mappings. Customized connections retain their graphs.
 Use `python3 scripts/download_models.py --plan --wan-video on` for the offline manifest.
 `--no-start` prefetches weights and defers the database change until WebUI starts.
 The installer checks the built WebUI image for its native ComfyUI video adapter,
-tests FP8 weight conversion, BF16 multiplication and H.264 encoding in the ROCm
-image and checks the active workflow schemas
-once services start. Open WebUI 0.13.5 includes the adapter.
+tests FP8 weight conversion and BF16 multiplication, then encodes and decodes
+an eight-frame H.264 VAAPI test clip through the ComfyUI MP4 export path.
+The encoder uses `/dev/dri/renderD128` inside the ComfyUI container by default.
+Set `WAN_VAAPI_DEVICE` in the deployment `.env` if the GPU uses another render node.
+The installer checks the active workflow schemas once services start. Open WebUI 0.13.5 includes the adapter.
 
 To disable the local video connections, rerun with `--wan-video off`. This retains
 the weights, generated clips and connection settings. Custom video providers and

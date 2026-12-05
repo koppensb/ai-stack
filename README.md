@@ -1188,12 +1188,20 @@ The bundled ComfyUI node loads the FP8 transformer, UMT5 text encoder and Wan VA
 on the selected ROCm GPU. Quantized linear weights stay in FP8 and each layer
 converts its weights to BF16 on the GPU for multiplication. Transformer row scales
 are applied during conversion. The VAE runs in BF16 with spatial tiling.
-Tokenization and MP4 encoding use the host CPU. ComfyUI sets
-`OPENBLAS_NUM_THREADS=1` for CPU operators.
+The GPU converts each decoded frame to NV12 and the Radeon hardware encoder
+compresses it to H.264 through FFmpeg VAAPI. Packed frames pass through host
+memory for upload to the encoder. Tokenization and MP4 muxing use the CPU.
+The job log reports `h264_vaapi` and the selected render device on success.
+ComfyUI sets `OPENBLAS_NUM_THREADS=1` for CPU operators.
 The initial setting produces a silent MP4 at 1280 × 704,
-24 fps and 49 frames (about two seconds). [Installation and download size](INSTALL.md#optional-local-video-generation)
+24 fps and 49 frames (about two seconds), using 50 denoising steps and guidance scale 5. [Installation and download size](INSTALL.md#optional-local-video-generation)
 
-1. Sign in as an admin, open a chat with **Allround**, enable **+ → Video** and
+Both video modes accept even widths and heights from 32 to 4096 pixels, subject to
+available VRAM. For example, a 1280 × 720 request renders at 1280 × 736 on Wan's
+32-pixel grid. The node crops eight pixels from the top and bottom before export.
+For image-to-video it pads the starting frame at the same edges to preserve the framing.
+
+1. Sign in as an admin, open a chat with **Image Generation** or **Allround**, enable **+ → Video** and
    select **Wan 2.2 · Text to Video**. Try “Generate a two-second clip of a
    sailboat crossing a lake.” The selected chat model calls the native video tool.
 2. Select **Wan 2.2 · Image to Video**, attach a starting image and ask the model
@@ -1317,6 +1325,11 @@ specifies a larger count and forbids retries or extra variants after success.
 Existing chats may still need
 the Image toggle enabled in the message input's Integrations menu; the default
 feature applies to new chats. The system prompt does not add tool access by itself.
+For video requests, Image Generation writes a prompt for one continuous action with
+a clear pace and camera direction. For a starting image, it describes changes from
+the first frame. A prompt-only request returns the text. To render the clip, select
+**+ → Video** and the desired connection. On upgrade, the preset receives the video
+guidance once, preserving custom prompt text and existing tool preferences.
 Creativ receives the English `CREATIV_SYSTEM_PROMPT` for
 creative writing, including stories, lyrics, advertising copy, birthday wishes,
 and personal messages. It follows the user's language, audience, tone, and format.

@@ -59,6 +59,7 @@ services:
       OPENBLAS_NUM_THREADS: "1"
       AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES:?Set AMD_VISIBLE_DEVICES in .env (see .env.example)}
       WAN_VIDEO: "${WAN_VIDEO:-off}"
+      WAN_VAAPI_DEVICE: ${WAN_VAAPI_DEVICE:-/dev/dri/renderD128}
       WAN_RESERVE_VRAM_MB: ${WAN_RESERVE_VRAM_MB:-20480}
       HIP_VISIBLE_DEVICES: ${COMFYUI_HIP_VISIBLE_DEVICES:?Set COMFYUI_HIP_VISIBLE_DEVICES in .env (see .env.example)}
     volumes:

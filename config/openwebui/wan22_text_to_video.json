@@ -9,12 +9,13 @@
       "height": 704,
       "length": 49,
       "seed": 1,
-      "steps": 20,
-      "cfg": 5.0
+      "steps": 50,
+      "cfg": 5.0,
+      "gpu_output": true
     }
   },
   "57": {
-    "class_type": "CreateVideo",
+    "class_type": "WanCreateVideoVAAPI",
     "inputs": {
       "images": [
         "55",

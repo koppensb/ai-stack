@@ -33,19 +33,18 @@ if os.environ.get('WAN_VIDEO') == 'on':
             raise SystemExit('Wan FP8 weight conversion or BF16 GPU multiplication failed.')
     print('Wan FP8 weights, row scales and BF16 GPU multiplication OK')
 
-    # SaveVideo uses PyAV. An in-memory MP4 round trip checks the image's codec build.
+    # Exercise the same encoder and MP4 stream copy used by the bundled workflows.
     import av
-    encoded = io.BytesIO()
-    with av.open(encoded, mode='w', format='mp4') as output:
-        stream = output.add_stream('libx264', rate=24)
-        stream.width = stream.height = 32
-        stream.pix_fmt = 'yuv420p'
-        for packet in stream.encode(av.VideoFrame(32, 32, 'yuv420p')):
-            output.mux(packet)
-        for packet in stream.encode():
-            output.mux(packet)
-    encoded.seek(0)
-    with av.open(encoded) as video:
-        if sum(1 for frame in video.decode(video=0)) != 1:
-            raise SystemExit('ComfyUI could not decode the generated MP4 test frame.')
-    print('ComfyUI MP4/H.264 encoding and decoding OK')
+    from comfy_api.latest import Types
+    from unsloth_wan.vaapi import WanCreateVideoVAAPI
+
+    frames = torch.rand((8, 128, 128, 3), device=device)
+    clip, = WanCreateVideoVAAPI().encode(frames, 24)
+    saved = io.BytesIO()
+    clip.save_to(saved, format=Types.VideoContainer.MP4, codec=Types.VideoCodec.AUTO)
+    saved.seek(0)
+    with av.open(saved) as video:
+        stream = video.streams.video[0]
+        if stream.codec_context.name != 'h264' or sum(1 for _ in video.decode(stream)) != len(frames):
+            raise SystemExit('Wan H.264 VAAPI export did not produce the expected MP4 frames.')
+    print('Wan H.264 VAAPI encoding and ComfyUI MP4 export OK')

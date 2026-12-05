@@ -83,13 +83,14 @@
         49,
         1,
         "randomize",
-        20,
-        5.0
+        50,
+        5.0,
+        true
       ]
     },
     {
       "id": 57,
-      "type": "CreateVideo",
+      "type": "WanCreateVideoVAAPI",
       "pos": [
         940,
         80
@@ -106,12 +107,6 @@
           "name": "images",
           "type": "IMAGE",
           "link": 107
-        },
-        {
-          "name": "audio",
-          "shape": 7,
-          "type": "AUDIO",
-          "link": null
         }
       ],
       "outputs": [
@@ -124,7 +119,7 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "CreateVideo"
+        "Node name for S&R": "WanCreateVideoVAAPI"
       },
       "widgets_values": [
         24
