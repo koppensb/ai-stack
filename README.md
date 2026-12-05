@@ -1201,6 +1201,13 @@ available VRAM. For example, a 1280 × 720 request renders at 1280 × 736 on Wan
 32-pixel grid. The node crops eight pixels from the top and bottom before export.
 For image-to-video it pads the starting frame at the same edges to preserve the framing.
 
+Open WebUI waits up to 60 minutes for a video job, including time queued in ComfyUI.
+To change the deadline, set `VIDEO_GENERATION_TIMEOUT` to a positive number of
+seconds in the deployment `.env` and recreate Open WebUI and NGINX. The gateway
+allows one additional minute of inactivity on the Open WebUI route. If a chat
+times out, check `data/comfyui/output/video/` before submitting the job again:
+ComfyUI can still finish and save the original clip.
+
 1. Sign in as an admin, open a chat with **Image Generation** or **Allround**, enable **+ → Video** and
    select **Wan 2.2 · Text to Video**. Try “Generate a two-second clip of a
    sailboat crossing a lake.” The selected chat model calls the native video tool.

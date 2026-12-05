@@ -256,7 +256,8 @@ services:
     environment:
       PUBLIC_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:8443
       COMFYUI_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:${COMFYUI_HTTPS_PORT:?Set COMFYUI_HTTPS_PORT}
-      NGINX_ENVSUBST_FILTER: "^(PUBLIC_ORIGIN|COMFYUI_ORIGIN)"
+      VIDEO_GENERATION_TIMEOUT: "${VIDEO_GENERATION_TIMEOUT:-3600}"
+      NGINX_ENVSUBST_FILTER: "^(PUBLIC_ORIGIN|COMFYUI_ORIGIN|VIDEO_GENERATION_TIMEOUT)$"
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx/generated
     ports:
       - "8080:80"
@@ -266,6 +267,7 @@ services:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/certs:/etc/nginx/certs:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/security.conf.template:/etc/nginx/templates/security.conf.template:ro
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/openwebui-timeout.conf.template:/etc/nginx/templates/openwebui-timeout.conf.template:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/comfyui.htpasswd:/etc/nginx/comfyui.htpasswd:ro
     read_only: true
     tmpfs:
@@ -499,6 +501,7 @@ services:
       WEBUI_SESSION_COOKIE_SAME_SITE: lax
       WEBUI_AUTH_COOKIE_SAME_SITE: lax
       WAN_VIDEO: "${WAN_VIDEO:-off}"
+      VIDEO_GENERATION_TIMEOUT: "${VIDEO_GENERATION_TIMEOUT:-3600}"
       ENABLE_IMAGE_EDIT: ${ENABLE_IMAGE_EDIT:?Set ENABLE_IMAGE_EDIT in .env (see .env.example)}
       IMAGE_EDIT_ENGINE: comfyui
       IMAGE_EDIT_MODEL: ${IMAGE_EDIT_MODEL:?Set IMAGE_EDIT_MODEL in .env (see .env.example)}

@@ -1,0 +1,2 @@
+# Allow one extra minute beyond the WebUI video deadline for its response.
+proxy_read_timeout 1m${VIDEO_GENERATION_TIMEOUT}s;
