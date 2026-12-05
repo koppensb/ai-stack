@@ -565,6 +565,7 @@ services:
       GPU_INDEX: ${GPU_INDEX:?Set GPU_INDEX in .env (see .env.example)}
       VRAM_SOURCE: ${VRAM_SOURCE:?Set VRAM_SOURCE in .env (see .env.example)}
       RESERVE_VRAM_MB: ${RESERVE_VRAM_MB:?Set RESERVE_VRAM_MB in .env (see .env.example)}
+      WAN_RESERVE_VRAM_MB: ${WAN_RESERVE_VRAM_MB:-20480}
       VRAM_THRESHOLD_PCT: ${VRAM_THRESHOLD_PCT:?Set VRAM_THRESHOLD_PCT in .env (see .env.example)}
       CHECK_INTERVAL: ${VRAM_CHECK_INTERVAL:?Set VRAM_CHECK_INTERVAL in .env (see .env.example)}
       COOLDOWN_SECONDS: ${VRAM_COOLDOWN_SECONDS:?Set VRAM_COOLDOWN_SECONDS in .env (see .env.example)}

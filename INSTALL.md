@@ -374,8 +374,10 @@ sudo bash install_ai_stack.sh --update-files --wan-video on
 
 Fresh installations default to `off`. Reruns offer the saved `WAN_VIDEO` choice.
 For unattended runs, combine `--wan-video on|off` with `--non-interactive`.
-Enabling downloads 18.15 GB (16.90 GiB) of SHA-256-verified Wan 2.2 TI2V-5B
-weights into the existing ComfyUI model directory. Use
+Enabling downloads 11.96 GB (11.13 GiB) of SHA-256-verified Wan 2.2 TI2V-5B
+weights into the existing ComfyUI model directory. The Unsloth Q5_K_M GGUF
+accounts for 3.81 GB. Updates reuse verified copies of the FP8 text encoder
+and VAE and keep existing FP16 weights available for custom workflows. Use
 `python3 scripts/download_models.py --plan --wan-video on` for the offline manifest.
 `--no-start` prefetches weights and defers the database change until WebUI starts.
 The installer checks the built WebUI image for its native ComfyUI video adapter,

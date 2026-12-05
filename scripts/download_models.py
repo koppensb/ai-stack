@@ -51,14 +51,17 @@ IMAGE_ASSETS = (
 
 WAN_REPOSITORY = ('https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/'
                   '5df3a4a3ed0628002308022198249dbbbd045d09/split_files/')
-WAN_ASSETS = tuple(ImageAsset(path, WAN_REPOSITORY + path, size, digest) for path, size, digest in (
-    ('diffusion_models/wan2.2_ti2v_5B_fp16.safetensors', 9999658848,
-     '456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e'),
-    ('text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', 6735906897,
-     'c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68'),
-    ('vae/wan2.2_vae.safetensors', 1409400960,
-     'e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156'),
-))
+WAN_ASSETS = (
+    ImageAsset('unet/Wan2.2-TI2V-5B-Q5_K_M.gguf',
+               'https://huggingface.co/unsloth/Wan2.2-TI2V-5B-GGUF/resolve/'
+               'b5c2a3816e7056e57e200f6be726fb36ce523b49/Wan2.2-TI2V-5B-Q5_K_M.gguf',
+               3810603360, '4424633a876511b9be58a41119f7c9d762ea92b3cb74649cdb43cac850e42dba'),
+    ImageAsset('text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors',
+               WAN_REPOSITORY + 'text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors',
+               6735906897, 'c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68'),
+    ImageAsset('vae/wan2.2_vae.safetensors', WAN_REPOSITORY + 'vae/wan2.2_vae.safetensors',
+               1409400960, 'e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156'),
+)
 
 
 def comfy_assets(video):

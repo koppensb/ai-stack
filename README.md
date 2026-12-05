@@ -1182,8 +1182,10 @@ and [Open WebUI SearXNG integration](https://docs.openwebui.com/features/chat-co
 ## Local video generation
 
 The installer can add Wan 2.2 TI2V-5B to the existing ROCm ComfyUI service.
-Choose `--wan-video on` when installing or updating. The same three model files
-serve both workflows. The initial setting produces a silent MP4 at 1280 × 704,
+Choose `--wan-video on` when installing or updating. Both workflows load the
+[Unsloth Q5_K_M diffusion model](https://huggingface.co/unsloth/Wan2.2-TI2V-5B-GGUF)
+with the bundled GGUF loader and share the UMT5-XXL FP8 text encoder and Wan 2.2
+VAE. The initial setting produces a silent MP4 at 1280 × 704,
 24 fps and 49 frames (about two seconds). [Installation and download size](INSTALL.md#optional-local-video-generation)
 
 1. Sign in as an admin, open a chat with **Allround**, enable **+ → Video** and
@@ -1200,8 +1202,12 @@ serve both workflows. The initial setting produces a silent MP4 at 1280 × 704,
 
 ComfyUI also exposes both editor templates under **Workflows → ai-stack**.
 Choose an input file for the image workflow. ComfyUI writes its MP4 outputs
-under `data/comfyui/output/video/`. Rendering shares GPU memory with the
-chat models. Clip duration and memory use depend on the GPU and workload.
+under `data/comfyui/output/video/`. The VAE decodes spatial and temporal tiles to limit peak memory.
+While a Wan job is queued or running, the coordinator can unload an idle
+main-router model when less than 20 GiB is free (`WAN_RESERVE_VRAM_MB=20480`).
+It checks periodically. An allocation can still fail before memory is freed,
+or while another request is using Big. For an out-of-memory retry, use the
+bundled size and duration and finish other GPU jobs first.
 
 [ComfyUI Wan workflows](https://docs.comfy.org/tutorials/video/wan/wan2_2) · [Open WebUI video generation](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/video-generation/)
 

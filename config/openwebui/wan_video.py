@@ -1,6 +1,7 @@
 """Provision the two optional local Wan video connections after WebUI initializes."""
 import asyncio
 import fcntl
+import hashlib
 import json
 import os
 import sys
@@ -11,6 +12,17 @@ STATE = 'ai_stack.wan_video_v1'
 CONNECTIONS = 'videos.connections'
 ENABLED = 'video_generation.enable'
 URL = 'http://comfyui:8188'
+LEGACY_GRAPHS = {
+    # Original FP16 graphs and their subsequent low-resolution tiled versions.
+    'ai-stack-wan22-text': {
+        '467485a399f1d32c6381b5c0342dc0c4e128333b92ebe40ba81f0ab160ffdc75': '1280x704',
+        'bbc310c944d9818e5172b5c927d98d8c625979ebec58e2249cc36cb42d410369': '640x352',
+    },
+    'ai-stack-wan22-image': {
+        'c5f2d5dadbf21ce10c13dd4e768e4f849457a07fa2142ac1f63105f9ee144bcc': '1280x704',
+        '85c905f1f21f953482c80c881d28c29626ddeb68429a6efa0ae80f03f75bf8bd': '640x352',
+    },
+}
 
 
 def workflow_connections():
@@ -81,11 +93,48 @@ async def configure(config, mode):
             raise RuntimeError(f'Could not persist {key}. Check Open WebUI persistent configuration.')
 
 
+async def migrate_render_defaults(config):
+    """Upgrade only the original bundled graphs, including those already enabled."""
+    marker = 'ai_stack.wan_q5_k_m_v1'
+    if await config.get(marker):
+        return
+    records = await config.get(CONNECTIONS) or []
+    templates = {entry['id']: entry['config'] for entry in workflow_connections()}
+    changed = False
+    for entry in records:
+        key = entry.get('id')
+        if key not in templates or entry.get('url') != URL or entry.get('type') != 'comfyui':
+            continue
+        settings = entry['config']
+        graph = settings.get('workflow')
+        if isinstance(graph, str):
+            try:
+                graph = json.loads(graph)
+            except ValueError:
+                continue
+        canonical = json.dumps(graph, sort_keys=True, separators=(',', ':')).encode()
+        previous_size = LEGACY_GRAPHS[key].get(hashlib.sha256(canonical).hexdigest())
+        if previous_size is None:
+            continue
+        settings['workflow'] = templates[key]['workflow']
+        if settings.get('size') == previous_size:
+            settings['size'] = templates[key]['size']
+        changed = True
+    if changed:
+        await config.upsert({CONNECTIONS: records})
+        if await config.get(CONNECTIONS) != records:
+            raise RuntimeError('Wan workflow migration did not persist; safe to retry.')
+    await config.upsert({marker: True})
+
+
 async def apply(config):
     # The installer and the first-admin bootstrap can overlap within the container.
     with open('/tmp/ai-stack-wan-video.lock', 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        await configure(config, os.environ.get('WAN_VIDEO', 'off'))
+        mode = os.environ.get('WAN_VIDEO', 'off')
+        await configure(config, mode)
+        if mode == 'on':
+            await migrate_render_defaults(config)
 
 
 if __name__ == '__main__':

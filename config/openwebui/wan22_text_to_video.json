@@ -1,9 +1,8 @@
 {
   "37": {
-    "class_type": "UNETLoader",
+    "class_type": "UnetLoaderGGUF",
     "inputs": {
-      "unet_name": "wan2.2_ti2v_5B_fp16.safetensors",
-      "weight_dtype": "default"
+      "unet_name": "Wan2.2-TI2V-5B-Q5_K_M.gguf"
     }
   },
   "38": {
@@ -21,7 +20,7 @@
     }
   },
   "8": {
-    "class_type": "VAEDecode",
+    "class_type": "VAEDecodeTiled",
     "inputs": {
       "samples": [
         "3",
@@ -30,7 +29,11 @@
       "vae": [
         "39",
         0
-      ]
+      ],
+      "tile_size": 256,
+      "overlap": 32,
+      "temporal_size": 16,
+      "temporal_overlap": 4
     }
   },
   "57": {

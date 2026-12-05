@@ -5,7 +5,7 @@
   "nodes": [
     {
       "id": 37,
-      "type": "UNETLoader",
+      "type": "UnetLoaderGGUF",
       "pos": [
         -30,
         50
@@ -29,11 +29,10 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UnetLoaderGGUF"
       },
       "widgets_values": [
-        "wan2.2_ti2v_5B_fp16.safetensors",
-        "default"
+        "Wan2.2-TI2V-5B-Q5_K_M.gguf"
       ]
     },
     {
@@ -106,14 +105,14 @@
     },
     {
       "id": 8,
-      "type": "VAEDecode",
+      "type": "VAEDecodeTiled",
       "pos": [
         1190,
         150
       ],
       "size": [
-        210,
-        46
+        260,
+        175
       ],
       "flags": {},
       "order": 10,
@@ -141,9 +140,14 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "VAEDecode"
+        "Node name for S&R": "VAEDecodeTiled"
       },
-      "widgets_values": []
+      "widgets_values": [
+        256,
+        32,
+        16,
+        4
+      ]
     },
     {
       "id": 57,

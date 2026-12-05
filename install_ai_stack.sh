@@ -29,7 +29,7 @@ sudo bash install_ai_stack.sh --host ai.example.local [options]
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
   --llama-ref REF     Upstream llama.cpp revision for both routers (saved value or master)
   --llama-backend rocm|vulkan  GPU backend for llama.cpp (default: rocm; ComfyUI uses ROCm)
-  --wan-video on|off  Install local Wan video generation (fresh default: off; 18.15 GB)
+  --wan-video on|off  Install local Wan video generation (fresh default: off; 11.96 GB)
   --small-device cpu|gpu  Select Small model device explicitly (also unattended)
   --wait SECONDS      Service readiness timeout (default: 1800)
   --no-start          Configure, build and download models without starting the stack

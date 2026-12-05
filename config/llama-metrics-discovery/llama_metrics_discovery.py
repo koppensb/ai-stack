@@ -36,6 +36,7 @@ LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "9091"))
 GPU_INDEX = int(os.environ.get("GPU_INDEX", "0"))
 VRAM_SOURCE = os.environ.get("VRAM_SOURCE", "auto").strip().lower()
 RESERVE_VRAM_MB = float(os.environ.get("RESERVE_VRAM_MB", "6000"))
+WAN_RESERVE_VRAM_MB = float(os.environ.get("WAN_RESERVE_VRAM_MB", "20480"))
 VRAM_THRESHOLD_RAW = os.environ.get("VRAM_THRESHOLD_PCT", "off").strip().lower()
 VRAM_THRESHOLD_PCT = None if VRAM_THRESHOLD_RAW in {"", "off", "none", "disabled"} else float(VRAM_THRESHOLD_RAW)
 CHECK_INTERVAL = float(os.environ.get("CHECK_INTERVAL", "1"))
@@ -258,6 +259,7 @@ class ControlPlane:
         self.comfy_idle_since: Optional[float] = None
         self.comfy_idle_released = False
         self.comfy_was_busy = False
+        self.wan_queued = False
         self.last_full_release = float("-inf")
         self.llama_unload_attempts: Dict[str, float] = {}
         self.stats = {"checks": 0, "llama_active_checks": 0, "pressure_checks": 0,
@@ -370,7 +372,7 @@ class ControlPlane:
             self.observe_generation(model_id, slots)
         return all(not slot["is_processing"] and not self.slot_active(slot) for slot in slots)
 
-    def release_llama_for_comfyui(self, models: List[Dict[str, Any]]) -> None:
+    def release_llama_for_comfyui(self, models: List[Dict[str, Any]], wan_only: bool = False) -> None:
         """Release at most one idle model, then remeasure VRAM on the next tick."""
         now = time.monotonic()
         for model in models:
@@ -384,7 +386,7 @@ class ControlPlane:
                 # exclude a new inference request arriving after this check.
                 if not self.llama_model_idle(model_id):
                     continue
-                if self.comfyui_idle():
+                if self.comfyui_idle() or (wan_only and not self.wan_queued):
                     return
                 self.llama_unload_attempts[model_id] = now
                 status, payload = http_json("POST", LLAMA_BASE_URL + "/models/unload",
@@ -438,7 +440,16 @@ class ControlPlane:
                 or not isinstance(queue.get("queue_running"), list)
                 or not isinstance(queue.get("queue_pending"), list)):
             raise RuntimeError("ComfyUI /queue unavailable or invalid (HTTP {})".format(status))
-        return not queue["queue_running"] and not queue["queue_pending"]
+        jobs = queue["queue_running"] + queue["queue_pending"]
+        # ComfyUI queue tuples carry the API graph at index 2. Inspect node types
+        # only; prompts and image filenames must never enter monitoring logs.
+        self.wan_queued = any(
+            isinstance(job, list) and len(job) > 2 and isinstance(job[2], dict)
+            and any(isinstance(node, dict) and node.get("class_type") == "Wan22ImageToVideoLatent"
+                    for node in job[2].values())
+            for job in jobs
+        )
+        return not jobs
 
     # Tri-state result: True=idle, False=busy, None=unknown after an API error.
     # Unknown state must not be treated as permission to interrupt image work.
@@ -526,8 +537,9 @@ class ControlPlane:
             self.last_stats_log = now
         # Give busy ComfyUI room by unloading one verified-idle main-router model.
         # Otherwise, help active llama.cpp only while the image queue is empty.
-        if comfy_idle is False and pressure and not loading:
-            self.release_llama_for_comfyui(models)
+        wan_pressure = self.wan_queued and memory.free_mb < WAN_RESERVE_VRAM_MB
+        if comfy_idle is False and (pressure or wan_pressure) and not loading:
+            self.release_llama_for_comfyui(models, wan_only=not pressure)
             return
         if not (demand and pressure and comfy_idle):
             return
@@ -639,7 +651,7 @@ class Handler(BaseHTTPRequestHandler):
 def validate_configuration() -> None:
     if COMFYUI_IDLE_UNLOAD_SECONDS < 0 or AGGRESSIVE_DELAY_SECONDS < 0:
         raise ValueError("Idle unload and aggressive delay must not be negative")
-    if GPU_INDEX < 0 or RESERVE_VRAM_MB < 0 or HYSTERESIS_MB < 0 or HYSTERESIS_PCT < 0:
+    if min(GPU_INDEX, RESERVE_VRAM_MB, WAN_RESERVE_VRAM_MB, HYSTERESIS_MB, HYSTERESIS_PCT) < 0:
         raise ValueError("GPU, reserve and hysteresis values must not be negative")
     if VRAM_THRESHOLD_PCT is not None and not 0 <= VRAM_THRESHOLD_PCT <= 100:
         raise ValueError("VRAM_THRESHOLD_PCT must be 0..100 or off")
