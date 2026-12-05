@@ -49,18 +49,36 @@ IMAGE_ASSETS = (
 )
 
 
-WAN_REPOSITORY = ('https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/'
-                  '5df3a4a3ed0628002308022198249dbbbd045d09/split_files/')
-WAN_ASSETS = (
-    ImageAsset('unet/Wan2.2-TI2V-5B-Q5_K_M.gguf',
-               'https://huggingface.co/unsloth/Wan2.2-TI2V-5B-GGUF/resolve/'
-               'b5c2a3816e7056e57e200f6be726fb36ce523b49/Wan2.2-TI2V-5B-Q5_K_M.gguf',
-               3810603360, '4424633a876511b9be58a41119f7c9d762ea92b3cb74649cdb43cac850e42dba'),
-    ImageAsset('text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors',
-               WAN_REPOSITORY + 'text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors',
-               6735906897, 'c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68'),
-    ImageAsset('vae/wan2.2_vae.safetensors', WAN_REPOSITORY + 'vae/wan2.2_vae.safetensors',
-               1409400960, 'e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156'),
+WAN_REPOSITORY = ('https://huggingface.co/unsloth/Wan2.2-TI2V-5B-FP8/resolve/'
+                  '78dce9f849d0bda6fd9c5f174240a76cb295fa09/')
+WAN_ASSETS = tuple(
+    ImageAsset('diffusers/Wan2.2-TI2V-5B-FP8/' + name, WAN_REPOSITORY + name, size, digest)
+    for name, size, digest in (
+        ('Wan2.2-TI2V-5B-FP8.pt', 5119620358,
+         '2b656233f7adcbd5cbbec8a249271a920dd9da32cecfba6709c3c1d9ec2469fe'),
+        ('Wan2.2-TI2V-5B-text_encoder-FP8.safetensors', 7738005608,
+         '5da032a8c7caaccd5e0e927c683e13934f2992233175fa6ff7d8f9be9c418d80'),
+        ('vae/diffusion_pytorch_model.safetensors', 2818777808,
+         '62cd18f19438e35b32ac63020e2852f566e9b02f46b6cdbd87972a356e3c6f4b'),
+        ('model_index.json', 499,
+         '6a72faeb564b0e894aea8fc4ef27241106eb739e8584e869b61589a65473add7'),
+        ('scheduler/scheduler_config.json', 820,
+         '571a3eed68bcd943a61b9fea8efa9e141472216ada59f928c8b5128ce24b32e0'),
+        ('text_encoder/config.json', 855,
+         'a2bcb24699f6c009a2427432bdd483ef8b2b42a712abc9503759cdc77d171f07'),
+        ('tokenizer/special_tokens_map.json', 7079,
+         '456b58fd240a06c743a7c2cf8008bec501240d68ebd1fc4018ea569505fea270'),
+        ('tokenizer/spiece.model', 4548313,
+         'e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458'),
+        ('tokenizer/tokenizer.json', 16837459,
+         '20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef'),
+        ('tokenizer/tokenizer_config.json', 61758,
+         '1d8d2a216bf8e70ac15b7ddcea566c4dd0433c024b39a58ca5e4c66bd78defbd'),
+        ('transformer/config.json', 495,
+         'dc00d9866e72cf77db6b531aaa33be4dc7148fef9338442bd0ae9181f7075e9b'),
+        ('vae/config.json', 1701,
+         'd996c340fe9a7df5d7371f76a7d8d6956f6c98256080074d8434fa5eeac11360'),
+    )
 )
 
 

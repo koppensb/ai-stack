@@ -53,7 +53,7 @@ reset presets after their initialization marker has been saved.
   inference. Its `IMAGE_ASSETS` manifest supplies ComfyUI weights. Each entry pins a Hub
   revision, byte size and SHA-256 digest. The downloader verifies existing
   files and resumed downloads before reusing or publishing them. The effective
-  WebUI `WAN_VIDEO=on` setting adds the three pinned `WAN_ASSETS`. Offline plans
+  WebUI `WAN_VIDEO=on` setting adds the pinned Unsloth FP8 weights and supporting files in `WAN_ASSETS`. Offline plans
   take an explicit `--wan-video on` to include those weights.
 - `config/openwebui/start.py` loads graph/mapping JSON into environment defaults,
   serializes the terminal connection, launches the preset helper, and replaces
@@ -67,8 +67,9 @@ reset presets after their initialization marker has been saved.
   `config/openwebui/wan22_*_to_video.json`. The editor graphs live in
   `config/comfyui/workflows/`. Change size, seconds, fps and connection grants in
   the WebUI admin video settings. On upgrade, the helper recognizes the bundled FP16
-  and Q5_K_M graphs and applies the Q5_K_M template with CPU prompt encoding
-  and tiled VAE decoding.
+  and Q5_K_M graphs with their stock field mappings and installs the Unsloth FP8
+  graph and corresponding mappings. The node in `config/comfyui/unsloth_wan/`
+  runs both video modes locally with GPU-resident models and tiled VAE decoding.
   A connection using its former default size receives 1280x704. Edited graphs
   and custom connection sizes are retained.
   Ordinary restarts preserve those edits. Turning

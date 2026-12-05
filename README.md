@@ -501,7 +501,7 @@ sudo python3 /path/to/ai-stack/scripts/download_models.py --root /opt/ai-stack
 ```
 
 The second command downloads chat presets, the three Qwen image assets and, with
-`WAN_VIDEO=on`, the three shared Wan weights. It uses
+`WAN_VIDEO=on`, the Wan weights, tokenizer and pipeline configuration. It uses
 `llama download` in the same image and cache as the router, without starting
 inference. A recent llama.cpp version with the unified `llama` application and
 `download --mtp` support is required; the Dockerfile checks the application at
@@ -1182,14 +1182,14 @@ and [Open WebUI SearXNG integration](https://docs.openwebui.com/features/chat-co
 ## Local video generation
 
 The installer can add Wan 2.2 TI2V-5B to the existing ROCm ComfyUI service.
-Choose `--wan-video on` when installing or updating. Both workflows load the
-[Unsloth Q5_K_M diffusion model](https://huggingface.co/unsloth/Wan2.2-TI2V-5B-GGUF)
-with the bundled GGUF loader and share the UMT5-XXL FP8 text encoder and Wan 2.2
-VAE. The Wan prompt encoder runs on the CPU to leave GPU memory available for
-diffusion and VAE decoding. This uses host RAM and may increase prompt processing
-time. On a new video job, ComfyUI should log `CLIP/text encoder model load device: cpu`.
-For a customized Wan workflow, select `cpu` for the `device` input of its
-`CLIPLoader` and save it in the interface used to launch the job.
+Choose `--wan-video on` when installing or updating. Both video workflows use the
+[Unsloth Wan 2.2 TI2V-5B FP8 release](https://huggingface.co/unsloth/Wan2.2-TI2V-5B-FP8).
+The bundled ComfyUI node loads the FP8 transformer, UMT5 text encoder and Wan VAE
+on the selected ROCm GPU. Quantized linear weights stay in FP8 and each layer
+converts its weights to BF16 on the GPU for multiplication. Transformer row scales
+are applied during conversion. The VAE runs in BF16 with spatial tiling.
+Tokenization and MP4 encoding use the host CPU. ComfyUI sets
+`OPENBLAS_NUM_THREADS=1` for CPU operators.
 The initial setting produces a silent MP4 at 1280 × 704,
 24 fps and 49 frames (about two seconds). [Installation and download size](INSTALL.md#optional-local-video-generation)
 
@@ -1207,10 +1207,10 @@ The initial setting produces a silent MP4 at 1280 × 704,
 
 ComfyUI also exposes both editor templates under **Workflows → ai-stack**.
 Choose an input file for the image workflow. ComfyUI writes its MP4 outputs
-under `data/comfyui/output/video/`. The VAE decodes spatial and temporal tiles to limit peak memory.
+under `data/comfyui/output/video/`. The job log reports the device used by all three model components.
 While a Wan job is queued or running, the coordinator can unload an idle
 main-router model when less than 20 GiB is free (`WAN_RESERVE_VRAM_MB=20480`).
-It checks periodically. An allocation can still fail before memory is freed,
+The video node waits up to 15 seconds for the configured amount of free memory before loading. An allocation can still fail before memory is freed,
 or while another request is using Big. For an out-of-memory retry, use the
 bundled size and duration and finish other GPU jobs first.
 

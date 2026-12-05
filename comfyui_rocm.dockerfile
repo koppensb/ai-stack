@@ -54,6 +54,13 @@ RUN git clone --filter=blob:none https://github.com/leejet/ComfyUI-GGUF.git \
     && printf 'bundled_nodes:\n  custom_nodes: /opt/comfyui-bundled-nodes\n' \
         > /opt/ComfyUI/extra_model_paths.yaml
 
+# Wan checkpoints use the Diffusers model layout. Resolve Python dependencies
+# against the installed ROCm torch and torchvision wheels.
+RUN python3 -c "from importlib.metadata import version; print(*(f'{p}=={version(p)}' for p in ('torch', 'torchvision', 'torchaudio')), sep='\n')" > /tmp/rocm-constraints.txt \
+    && python3 -m pip install -c /tmp/rocm-constraints.txt 'diffusers==0.38.0' accelerate ftfy sentencepiece protobuf \
+    && python3 -c "from diffusers import WanPipeline, WanImageToVideoPipeline; from transformers import UMT5EncoderModel; import torch; assert torch.version.hip"
+COPY config/comfyui/unsloth_wan/ /opt/comfyui-bundled-nodes/unsloth_wan/
+
 WORKDIR /opt/ComfyUI
 
 # Open WebUI resumes chat after the worker publishes completion. Release GPU

@@ -445,7 +445,7 @@ class ControlPlane:
         # only; prompts and image filenames must never enter monitoring logs.
         self.wan_queued = any(
             isinstance(job, list) and len(job) > 2 and isinstance(job[2], dict)
-            and any(isinstance(node, dict) and node.get("class_type") == "Wan22ImageToVideoLatent"
+            and any(isinstance(node, dict) and node.get("class_type") in ("UnslothWanVideo", "Wan22ImageToVideoLatent")
                     for node in job[2].values())
             for job in jobs
         )

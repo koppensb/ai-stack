@@ -40,3 +40,6 @@ config/openwebui/wan22_text_to_video.json
 config/openwebui/wan22_image_to_video.json
 config/comfyui/workflows/wan22_text_to_video.json
 config/comfyui/workflows/wan22_image_to_video.json
+config/comfyui/unsloth_wan/__init__.py
+config/comfyui/unsloth_wan/checkpoint.py
+config/comfyui/unsloth_wan/runtime.py

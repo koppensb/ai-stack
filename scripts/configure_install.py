@@ -57,7 +57,7 @@ llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLA
 small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
                               '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
 
-wan_video = choose_setting('Local Wan video generation (11.96 GB)', ('off', 'on'), 'WAN_VIDEO',
+wan_video = choose_setting('Local Unsloth Wan FP8 video generation (15.70 GB)', ('off', 'on'), 'WAN_VIDEO',
                            '--wan-video', os.environ.get('AI_INSTALL_WAN_VIDEO', ''))
 
 

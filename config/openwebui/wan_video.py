@@ -13,13 +13,15 @@ CONNECTIONS = 'videos.connections'
 ENABLED = 'video_generation.enable'
 URL = 'http://comfyui:8188'
 LEGACY_GRAPHS = {
-    # Known bundled FP16 and Q5_K_M graphs that used automatic encoder placement.
+    # Known bundled FP16 and Q5_K_M graphs with automatic or CPU encoder placement.
     'ai-stack-wan22-text': {
+        '527723b6fbc24c1009d0251803d7b425352cac9d9ea21869566a9e21551b8c22': '1280x704',
         '467485a399f1d32c6381b5c0342dc0c4e128333b92ebe40ba81f0ab160ffdc75': '1280x704',
         'bbc310c944d9818e5172b5c927d98d8c625979ebec58e2249cc36cb42d410369': '640x352',
         'd0c1ecd66defaf0d5d918a54636991be1cd95b8af9a9aecfa93f2f33a6386a68': '1280x704',
     },
     'ai-stack-wan22-image': {
+        '8c25be9a6ae54f0b4d95cd20ac70bbd7904ed80780d92652ad5a7d922cf29137': '1280x704',
         'c5f2d5dadbf21ce10c13dd4e768e4f849457a07fa2142ac1f63105f9ee144bcc': '1280x704',
         '85c905f1f21f953482c80c881d28c29626ddeb68429a6efa0ae80f03f75bf8bd': '640x352',
         'ce88da39ab89b406016924d0d9b190364a0c5122febe8223f4cd0044a5ff0218': '1280x704',
@@ -32,7 +34,7 @@ def workflow_connections():
     for mode in ('text', 'image'):
         stem = f'wan22_{mode}_to_video'
         graph = json.loads((DIRECTORY / f'{stem}.json').read_text())
-        fields = [('prompt', 'text', '6'), ('seed', 'seed', '3'), ('fps', 'fps', '57'),
+        fields = [('prompt', 'prompt', '55'), ('seed', 'seed', '55'), ('fps', 'fps', '57'),
                   ('width', 'width', '55'), ('height', 'height', '55'), ('length', 'length', '55')]
         if mode == 'image':
             fields.append(('image', 'image', '56'))
@@ -97,7 +99,7 @@ async def configure(config, mode):
 
 async def migrate_render_defaults(config):
     """Upgrade only the original bundled graphs, including those already enabled."""
-    marker = 'ai_stack.wan_cpu_text_encoder_v1'
+    marker = 'ai_stack.wan_unsloth_fp8_gpu_v1'
     if await config.get(marker):
         return
     records = await config.get(CONNECTIONS) or []
@@ -118,6 +120,12 @@ async def migrate_render_defaults(config):
         previous_size = LEGACY_GRAPHS[key].get(hashlib.sha256(canonical).hexdigest())
         if previous_size is None:
             continue
+        nodes = templates[key]['nodes']
+        old_inputs = {'prompt': {'key': 'text', 'node_ids': ['6']}, 'seed': {'node_ids': ['3']}}
+        old_nodes = [{**n, **old_inputs.get(n['type'], {})} for n in nodes]
+        if settings.get('nodes', old_nodes) != old_nodes:
+            continue
+        settings['nodes'] = nodes
         settings['workflow'] = templates[key]['workflow']
         if settings.get('size') == previous_size:
             settings['size'] = templates[key]['size']

@@ -18,6 +18,21 @@ for index in range(torch.cuda.device_count()):
     del x, result
 
 if os.environ.get('WAN_VIDEO') == 'on':
+    import sys
+    sys.path.insert(0, '/opt/comfyui-bundled-nodes')
+    from unsloth_wan.runtime import load_weights
+
+    device = torch.device('cuda', torch.cuda.current_device())
+    model = torch.nn.Sequential(torch.nn.Linear(8, 2, bias=False))
+    weights = torch.ones((2, 8)).to(torch.float8_e4m3fn)
+    scales = torch.tensor([[0.5], [2.0]])
+    with torch.inference_mode():
+        model = load_weights(model, [('0.weight', weights, scales)], device)
+        actual = model(torch.ones((1, 8), dtype=torch.bfloat16, device=device))
+        if actual.tolist() != [[4.0, 16.0]]:
+            raise SystemExit('Wan FP8 weight conversion or BF16 GPU multiplication failed.')
+    print('Wan FP8 weights, row scales and BF16 GPU multiplication OK')
+
     # SaveVideo uses PyAV. An in-memory MP4 round trip checks the image's codec build.
     import av
     encoded = io.BytesIO()

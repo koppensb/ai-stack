@@ -88,7 +88,7 @@ after changing this value.
    heads and automatically selected vision projectors, into `data/llama-cpp`.
 8. Downloads the shared Qwen-Image-2.1 Q4_K_M model, Qwen3-VL BF16 text/vision
    encoder and Qwen Image 2.1 VAE into `data/comfyui/models`. When selected, the
-   installer also downloads the three Wan video assets.
+   installer also downloads the Wan video weights, tokenizer and pipeline configuration.
 9. Recreates services, waits for readiness, checks ComfyUI GPU access and the selected
    workflow schemas, configures Open WebUI connections, and validates Prometheus.
 10. Enables automatic model-preset initialization after admin signup and systemd autostart.
@@ -374,14 +374,18 @@ sudo bash install_ai_stack.sh --update-files --wan-video on
 
 Fresh installations default to `off`. Reruns offer the saved `WAN_VIDEO` choice.
 For unattended runs, combine `--wan-video on|off` with `--non-interactive`.
-Enabling downloads 11.96 GB (11.13 GiB) of SHA-256-verified Wan 2.2 TI2V-5B
-weights into the existing ComfyUI model directory. The Unsloth Q5_K_M GGUF
-accounts for 3.81 GB. Updates reuse verified copies of the FP8 text encoder
-and VAE and keep existing FP16 weights available for custom workflows. Use
-`python3 scripts/download_models.py --plan --wan-video on` for the offline manifest.
+Enabling downloads 15.70 GB (14.62 GiB) into
+`data/comfyui/models/diffusers/Wan2.2-TI2V-5B-FP8/`. The transformer, text
+encoder, VAE, tokenizer and pipeline configuration come from the same
+SHA-256-verified Unsloth release. An upgrade from the previous GGUF workflow
+needs this additional disk space. Reruns reuse verified FP8 package files.
+The update rebuilds ComfyUI with the Wan node and migrates stock Open WebUI
+video workflows and field mappings. Customized connections retain their graphs.
+Use `python3 scripts/download_models.py --plan --wan-video on` for the offline manifest.
 `--no-start` prefetches weights and defers the database change until WebUI starts.
 The installer checks the built WebUI image for its native ComfyUI video adapter,
-tests H.264 encoding in the ROCm image and checks the active workflow schemas
+tests FP8 weight conversion, BF16 multiplication and H.264 encoding in the ROCm
+image and checks the active workflow schemas
 once services start. Open WebUI 0.13.5 includes the adapter.
 
 To disable the local video connections, rerun with `--wan-video off`. This retains
