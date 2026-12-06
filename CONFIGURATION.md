@@ -15,9 +15,9 @@ running deployment's saved settings.
 | `comfyui_rocm.dockerfile` | Latest stable ComfyUI, GGUF nodes and completion-time VRAM cleanup patch | Rebuild image and recreate ComfyUI |
 | `playwright.dockerfile`, `config/playwright/` | Remote Chromium server, launch policy, seccomp profile and sandbox health check | Derive build inputs, rebuild and recreate browser |
 | `config/web-egress/proxy.py` | Public-only HTTP/HTTPS proxy for browser traffic | Recreate proxy |
-| `config/llama-cpp/models.ini` | Main router model IDs, downloads and per-model loading options | Prefetch new assets, then restart/recreate the router |
+| `config/llama-cpp/models.ini` | Main router model IDs, downloads, loading options and Qwen4-35B-A3B sampling defaults | Recreate the router after changing defaults; prefetch assets when changing models |
 | `config/llama-cpp-small/models.ini` | Small-model task router preset | Prefetch new assets, then restart/recreate that router |
-| `config/openwebui/apply_openwebui_parameters.py` | Global settings migrations, workspace presets, system prompts, sampling defaults and public read grants | Pending migrations on startup; explicit rerun for preset defaults |
+| `config/openwebui/apply_openwebui_parameters.py` | Global settings migrations, workspace presets, system prompts and public read grants | Pending migrations on startup; explicit rerun for preset defaults |
 | Open WebUI database | Saved admin settings, workspace models, users, access grants and initialization markers | Apply the relevant helper or edit through the UI; restart to clear cached settings |
 | `config/nginx/nginx.conf` | TLS listeners and proxy routes | Validate with `nginx -t`, then reload/restart NGINX |
 | `config/searxng/settings.yml` | Search engine allowlist, result formats and upstream timeouts | Restart SearXNG |
@@ -94,12 +94,14 @@ are `ai-stack-coding`, `ai-stack-allround`, `ai-stack-creativ`, and
 `ai-stack-image-generation`. The management marker prevents overwriting an
 unrelated model with a colliding ID. Display names are not backend API IDs.
 
-Initialization, sharing, and prompt caching use separate database markers:
+The preset helper tracks completed migrations in the database:
 
 - `ai_stack.model_presets.initialized`: managed presets have been initialized.
 - `ai_stack.model_presets.public_read_v1`: read grants were verified for presets
   and their base models.
 - `ai_stack.model_presets.prompt_cache_v1`: cache-only migration has been verified.
+- `ai_stack.model_presets.backend_sampling_v1`: saved sampling overrides have
+  been removed from the four managed presets and the shared task parameters.
 
 The second marker lets older installations receive sharing without resetting
 edited prompts or sampling values. `user:*` read grants cover signed-in users;
@@ -107,8 +109,8 @@ they do not add anonymous access or new editing privileges. Existing grants are
 retained. Account approval and feature-specific permissions still apply. Terminal
 access is configured separately with persistent per-user workspaces.
 
-Explicitly rerunning the preset script reapplies managed prompts, names, sampling
-values and read grants. Normal restarts skip completed migrations. A successful
+Explicitly rerunning the preset script reapplies managed prompts, names and read
+grants and clears sampling overrides from the four presets. Normal restarts skip completed migrations. A successful
 partial write is retained after failure, and the missing work is retried before
 marking the migration complete.
 

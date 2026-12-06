@@ -43,6 +43,7 @@ IMAGE_GENERATION_KEY = "ai_stack.model_presets.image_generation_cardinality_tool
 VIDEO_PROMPT_KEY = "ai_stack.model_presets.image_generation_video_prompt_v1"
 CODING_TERMINAL_KEY = "ai_stack.model_presets.coding_terminal_tools_v1"
 CHAT_MODEL_KEY = "ai_stack.model_presets.big_chat_v1"
+BACKEND_SAMPLING_KEY = "ai_stack.model_presets.backend_sampling_v1"
 SEARCH_LANGUAGE_KEY = "ai_stack.search_language_v1"
 TERMINAL_ID = "ai-stack-open-terminal"
 
@@ -179,26 +180,20 @@ SEARCH_LANGUAGE_POLICY = """Search language selection:
 - Do not generate extra translated searches solely to cover both languages."""
 
 
-# Practical role defaults, not claims of manufacturer-optimal settings.
-# Only listed fields are managed. Unlisted sampling fields and output limits
-# remain as saved; temperature/top_p/top_k affect variety, not factual guarantees.
+# Sampling defaults belong to the backend model.
 ROLE_PARAMS = {
     "Coding": {
-        "temperature": 1.0, "top_p": 0.9, "top_k": 20, "repeat_penalty": 1.05,
         "function_calling": "native",
         "system": CODING_SYSTEM_PROMPT,
     },
     "Allround": {
-        "temperature": 1.0, "top_p": 0.9, "top_k": 40, "repeat_penalty": 1.05,
         "function_calling": "native",
         "system": ALLROUND_SYSTEM_PROMPT,
     },
     "Creativ": {
-        "temperature": 1.0, "top_p": 0.95, "top_k": 64, "repeat_penalty": 1.0,
         "system": CREATIV_SYSTEM_PROMPT,
     },
     "Image Generation": {
-        "temperature": 1.0, "top_p": 0.9, "top_k": 20, "repeat_penalty": 1.05,
         "function_calling": "native",
         "system": IMAGE_GENERATION_SYSTEM_PROMPT + IMAGE_CARDINALITY_POLICY + VIDEO_PROMPT_POLICY,
     },
@@ -404,8 +399,43 @@ def prompt_cache_enabled(model):
     return isinstance(custom, dict) and custom.get("cache_prompt") is True
 
 
+SAMPLING_FIELDS = {
+    "temperature", "top_p", "top_k", "min_p", "typical_p", "tfs_z", "top_n_sigma",
+    "repeat_penalty", "repetition_penalty", "repeat_last_n", "presence_penalty",
+    "frequency_penalty", "penalize_nl", "seed", "samplers", "logit_bias",
+    "mirostat", "mirostat_mode", "mirostat_tau", "mirostat_eta",
+    "dynatemp_range", "dynatemp_exponent", "dry_multiplier", "dry_base",
+    "dry_allowed_length", "dry_penalty_last_n", "dry_sequence_breakers",
+    "xtc_probability", "xtc_threshold", "adaptive_target", "adaptive_decay",
+}
+
+
+def without_sampling(existing):
+    """Clear overrides wherever Open WebUI forwards preset parameters."""
+    def filter_fields(values):
+        return {key: value for key, value in values.items() if key not in SAMPLING_FIELDS}
+
+    params = filter_fields(existing or {})
+    if isinstance(params.get("custom_params"), dict):
+        params["custom_params"] = filter_fields(params["custom_params"])
+    # A model control can also inject custom parameters via its default option.
+    if params.get("model_controls"):
+        controls = {}
+        for key, control in params["model_controls"].items():
+            options = {}
+            for name, option in control["options"].items():
+                options[name] = {**option, "params": filter_fields(option["params"])}
+            if options == control["options"] or any(option["params"] for option in options.values()):
+                controls[key] = {**control, "options": options}
+        if controls:
+            params["model_controls"] = controls
+        else:
+            del params["model_controls"]
+    return params
+
+
 def preset_params(existing, role):
-    params = dict(existing or {})
+    params = without_sampling(existing)
     managed = ROLE_PARAMS[role]
     # Open WebUI expands custom_params after ordinary fields. Remove stale
     # copies of managed keys so they cannot silently override this preset.
@@ -505,7 +535,7 @@ async def ensure_chat_model(models, form_type, allow_missing=False):
             raise RuntimeError(f"Failed to retarget chat model {model_id}; safe to rerun.")
 
 
-# Explicit/manual execution reapplies names, system prompts and managed sampling.
+# Explicit/manual execution reapplies names, system prompts and backend sampling.
 # Normal restarts call bootstrap_once instead to preserve later user edits.
 async def apply_names(models, users, form_type, skip_without_admin=False, grants=None):
     owner = await resolve(users.get_first_user())
@@ -539,9 +569,9 @@ async def apply_names(models, users, form_type, skip_without_admin=False, grants
         saved_params = result.params if result is not None else {}
         if hasattr(saved_params, "model_dump"):
             saved_params = saved_params.model_dump()
-        if result is None or not prompt_cache_enabled(result) or result.name != name or any(
-            saved_params.get(key) != value for key, value in ROLE_PARAMS[name].items()
-        ):
+        if (result is None or not prompt_cache_enabled(result) or result.name != name
+                or without_sampling(saved_params) != saved_params
+                or any(saved_params.get(key) != value for key, value in ROLE_PARAMS[name].items())):
             raise RuntimeError(f"Failed to set model preset for {model_id}; safe to rerun.")
         print(f"{model_id} -> {name}", flush=True)
     await ensure_public_access(models, users, form_type, grants)
@@ -567,6 +597,32 @@ async def ensure_prompt_cache(models, form_type):
         if not prompt_cache_enabled(await resolve(models.get_model_by_id(model_id))):
             raise RuntimeError(f"Failed to enable prompt caching for {model_id}; safe to rerun.")
     print("Prompt caching enabled for all four model presets.", flush=True)
+
+
+async def migrate_backend_sampling(models, form_type, config):
+    """Remove saved overrides without reapplying prompts or access grants."""
+    for model_id in MODEL_PRESETS:
+        model = await resolve(models.get_model_by_id(model_id))
+        if model is None:
+            raise RuntimeError(f"Missing managed preset {model_id}; run apply_openwebui_parameters.py.")
+        data = model.model_dump(exclude={"access_grants"})
+        if data.get("meta", {}).get("ai_stack_managed_by") != MANAGED_BY:
+            raise RuntimeError(f"Refusing to change sampling for unrelated model {model_id}")
+        cleaned = without_sampling(data["params"])
+        if data["params"] != cleaned:
+            data["params"] = cleaned
+            await resolve(models.update_model_by_id(model_id, form_type(**data)))
+            saved = await resolve(models.get_model_by_id(model_id))
+            if saved is None or saved.model_dump()["params"] != cleaned:
+                raise RuntimeError(f"Failed to clear sampling for {model_id}; safe to retry.")
+    task_key = "task.model.params"
+    task = await resolve(config.get(task_key))
+    cleaned_task = without_sampling(task)
+    if task is not None and task != cleaned_task:
+        await resolve(config.upsert({task_key: cleaned_task}))
+        if await resolve(config.get(task_key)) != cleaned_task:
+            raise RuntimeError(f"Failed to migrate {task_key}; safe to retry.")
+    await resolve(config.upsert({BACKEND_SAMPLING_KEY: True}))
 
 
 async def apply_browser_loader(config):
@@ -680,11 +736,13 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     video_prompt_added = await resolve(config.get(VIDEO_PROMPT_KEY))
     terminal_configured = await resolve(config.get(CODING_TERMINAL_KEY))
     chat_migrated = await resolve(config.get(CHAT_MODEL_KEY))
+    sampling_migrated = await resolve(config.get(BACKEND_SAMPLING_KEY))
     compacted = await resolve(config.get(COMPACTION_KEY))
     language_configured = await resolve(config.get(SEARCH_LANGUAGE_KEY))
     # Completed migrations do not enforce sharing continuously; later admin
     # changes persist until the helper is explicitly reapplied.
-    if initialized and shared and cached and searched and image_enabled and video_prompt_added and terminal_configured and chat_migrated and compacted and language_configured:
+    if all((initialized, shared, cached, searched, image_enabled, video_prompt_added,
+            terminal_configured, chat_migrated, compacted, language_configured, sampling_migrated)):
         return True
     owner = await resolve(users.get_first_user())
     if owner is None:
@@ -721,6 +779,8 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
         await apply_compaction(models, form_type, config)
     if not language_configured:
         await apply_search_language(models, form_type, config)
+    if not sampling_migrated:
+        await migrate_backend_sampling(models, form_type, config)
     return True
 
 

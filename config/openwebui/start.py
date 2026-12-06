@@ -38,8 +38,6 @@ TASK_MODEL_PARAMS = {
     # Also used for compaction: custom task params disable OWUI's 1000-token
     # fallback, so bound summary/task output explicitly (not ordinary replies).
     "max_tokens": 2048,
-    "temperature": 0.7,
-    "top_p": 0.8,
     "custom_params": {"chat_template_kwargs": {"enable_thinking": False}},
 }
 

@@ -1252,9 +1252,8 @@ Generation preset uses its own base model, Small.
 
 Open WebUI uses Small as its external task model for titles, tags and similar
 background work.
-Only Open WebUI task requests use `temperature=0.7`, `top_p=0.8` and
-`chat_template_kwargs.enable_thinking=false`, following the general non-thinking
-recommendation for [Small](https://huggingface.co/Qwen/Small).
+Task requests use backend sampling defaults, disable thinking via
+`chat_template_kwargs.enable_thinking=false` and cap output at 2048 tokens.
 The startup wrapper supplies `TASK_MODEL_PARAMS` for new databases;
 `apply_qwen_images.py` persists the same settings as `task.model.params` for
 existing installations. This requires Open WebUI with `TASK_MODEL_PARAMS` support.
@@ -1300,22 +1299,18 @@ are retried and the marker is saved only after all grants have been verified.
 New installations receive the same grants during initialization. This requires
 an Open WebUI version with the access-grants API.
 
-| Display name | Loaded model | Temperature | Top P | Top K |
-| --- | --- | --- | --- | --- |
-| Coding | Big | 0.6 | 0.90 | 20 |
-| Allround | Big | 0.7 | 0.90 | 40 |
-| Creativ | Big | 1.0 | 0.95 | 64 |
-| Image Generation | Small | 0.9 | 0.90 | 20 |
+Coding, Allround and Creativ inherit the Qwen4-35B-A3B Thinking Mode sampling
+defaults from `[Big]` in `config/llama-cpp/models.ini`. Image Generation uses
+the sampling defaults of Small. The next Open WebUI startup removes saved
+sampling overrides from the four managed presets and from background task
+parameters. This migration preserves edited prompts and output limits.
+See the [Qwen4-35B-A3B model card](https://huggingface.co/Qwen/Qwen4-35B-A3B).
 
 New chats use Allround by default through `DEFAULT_MODELS`. A user's own saved
 default model takes precedence; the instance default is used when no personal
 preference exists.
 
-These are adjustable role defaults, not manufacturer-optimal settings. Unlisted
-fields such as `min_p`, `presence_penalty`, and `frequency_penalty` are preserved
-when already saved; otherwise the backend defaults apply. The repeat penalty
-is 1.05 for Creativ and 1.0 for the other roles. Context size remains controlled
-by the llama.cpp service; existing token limits are preserved. Coding receives an
+Coding receives an
 English system prompt for software development without prescribing a programming
 language. Its preset enables the Builtin Tools capability, native function calling,
 and the configured Open Terminal by default. Code comments, docstrings, new identifiers, and developer-facing diagnostics
@@ -1360,8 +1355,6 @@ preserved. All four presets and their two base models receive public read grants
 (`user:*`, `read`). Existing grants are retained; no new write or anonymous access
 is granted. Users must still have an approved account and the applicable feature
 permissions for web search or image generation.
-All three chat presets use the router API ID `Big` (Qwen 3.8 27B).
-The Image Generation preset uses `Small` when selected as the chat model.
 
 Existing installations migrate the managed chat presets automatically on the
 next Open WebUI startup. The one-time marker
@@ -1386,9 +1379,8 @@ sudo docker compose restart openwebui
 ```
 
 Refresh the browser afterwards. The script uses Open WebUI's model store and
-persists the names and sampling presets in its database. Rerunning reapplies the
-managed sampling fields and all four presets' system prompts, including removing
-conflicting copies in `custom_params`. Existing installations that have already
+persists the names and system prompts in its database. Rerunning clears sampling
+overrides and reapplies all four presets' system prompts. Existing installations that have already
 completed initialization must run this command to apply the updated system prompts.
 Unrelated model parameters, metadata, ownership, activation state and existing
 access settings are preserved; the public read grants are added if missing. Edit `ROLE_PARAMS` in the script to change the managed defaults.
