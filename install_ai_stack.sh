@@ -12,6 +12,7 @@ HOST_NAME=
 GFX=
 LLAMA_REF=
 LLAMA_BACKEND=
+LLAMA_IMAGE=
 SMALL_DEVICE=
 WAN_VIDEO=
 WAIT_SECONDS=1800
@@ -27,7 +28,8 @@ sudo bash install_ai_stack.sh --host ai.example.local [options]
   --host HOST         DNS name or IPv4 address without protocol/port
                      Optional for an existing installation
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
-  --llama-ref REF     Upstream llama.cpp revision for both routers (saved value or master)
+  --llama-image local|rdna-boosts  Build locally (default) or pull the RDNA Boosts ROCm GPU image
+  --llama-ref REF     Upstream llama.cpp revision for local builds (saved value or master)
   --llama-backend rocm|vulkan  GPU backend for llama.cpp (default: rocm; ComfyUI uses ROCm)
   --wan-video on|off  Install local Wan video generation (fresh default: off; 15.70 GB)
   --small-device cpu|gpu  Select Small model device explicitly (also unattended)
@@ -59,13 +61,14 @@ while (($#)); do
     --no-start) START=0; shift ;;
     --update-files) UPDATE_FILES=1; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
-    --source|--host|--gfx|--llama-ref|--llama-backend|--wait|--gpu-driver-series|--small-device|--wan-video)
+    --source|--host|--gfx|--llama-ref|--llama-backend|--llama-image|--wait|--gpu-driver-series|--small-device|--wan-video)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
         --source) SOURCE=$2 ;; --host) HOST_NAME=$2 ;; --gfx) GFX=$2 ;;
         --small-device) SMALL_DEVICE=$2 ;;
         --wan-video) WAN_VIDEO=$2 ;;
         --llama-backend) LLAMA_BACKEND=$2 ;;
+        --llama-image) LLAMA_IMAGE=$2 ;;
         --llama-ref) LLAMA_REF=$2 ;; --wait) WAIT_SECONDS=$2 ;;
         --gpu-driver-series) GPU_DRIVER_SERIES_OVERRIDE=$2 ;;
       esac
@@ -78,6 +81,8 @@ done
 [[ -z "$LLAMA_REF" || "$LLAMA_REF" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || die 'Invalid llama.cpp reference.'
 [[ -z "$SMALL_DEVICE" || "$SMALL_DEVICE" == cpu || "$SMALL_DEVICE" == gpu ]] || die '--small-device must be cpu or gpu.'
 [[ -z "$LLAMA_BACKEND" || "$LLAMA_BACKEND" == rocm || "$LLAMA_BACKEND" == vulkan ]] || die '--llama-backend must be rocm or vulkan.'
+[[ -z "$LLAMA_IMAGE" || "$LLAMA_IMAGE" == local || "$LLAMA_IMAGE" == rdna-boosts ]] || die '--llama-image must be local or rdna-boosts.'
+[[ "$LLAMA_IMAGE" != rdna-boosts || "$LLAMA_BACKEND" != vulkan ]] || die 'RDNA Boosts uses ROCm. Choose --llama-image local for Vulkan.'
 [[ -z "$WAN_VIDEO" || "$WAN_VIDEO" == on || "$WAN_VIDEO" == off ]] || die '--wan-video must be on or off.'
 [[ $EUID == 0 ]] || die 'Please run with sudo bash.'
 [[ $(uname -s) == Linux && -r /etc/os-release ]] || die 'Ubuntu is required.'
@@ -207,6 +212,7 @@ export AI_INSTALL_NON_INTERACTIVE="$NON_INTERACTIVE"
 export AI_INSTALL_WAN_VIDEO="$WAN_VIDEO"
 export AI_INSTALL_SMALL_DEVICE="$SMALL_DEVICE"
 export AI_INSTALL_LLAMA_BACKEND="$LLAMA_BACKEND"
+export AI_INSTALL_LLAMA_IMAGE="$LLAMA_IMAGE"
 export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX" AI_INSTALL_REF="$LLAMA_REF"
 python3 "$SOURCE/scripts/configure_install.py"
 
@@ -228,16 +234,22 @@ find config/grafana -type f -exec chmod 0644 {} +
 compose config --quiet
 
 # Read the effective target after the configuration helper has applied any interactive choice.
-llama_target=$(compose config --format json llama-cpp | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["llama-cpp"]["build"]["target"])')
+llama_target=$(compose config --format json llama-cpp | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["llama-cpp"].get("build", {}).get("target", "rdna-boosts"))')
 case "$llama_target" in
-  gpu-rocm) device_pattern='(ROCm|HIP)' ;;
+  gpu-rocm|rdna-boosts) device_pattern='(ROCm|HIP)' ;;
   gpu-vulkan) device_pattern='Vulkan' ;;
   *) die "Unsupported llama.cpp build target: $llama_target" ;;
 esac
-log "Building llama.cpp ($llama_target) and ComfyUI (ROCm) for $GFX"
-compose build llama-cpp comfyui
-log 'Building the Small image for the selected CPU or GPU profile'
-compose build llama-cpp-small
+log "Preparing inference images for $GFX (llama.cpp GPU profile: $llama_target)"
+if [[ "$llama_target" == rdna-boosts ]]; then
+  log 'Pulling the RDNA Boosts GPU image'
+  compose pull --ignore-buildable --policy always llama-cpp llama-cpp-small
+  # Only CPU-mode Small has a build definition with this image source.
+  compose build comfyui llama-cpp-small
+else
+  compose build llama-cpp comfyui
+  compose build llama-cpp-small
+fi
 log 'Building Open WebUI with matching Pandoc binary and checking document conversion'
 compose build openwebui
 log 'Deriving the remote browser version from the built Open WebUI image'
@@ -263,8 +275,8 @@ log 'Checking browser compatibility, sandbox and egress in a disposable project'
 python3 "$SOURCE/scripts/verify_playwright.py" --root "$TARGET"
 log 'Checking GPU computation in the ComfyUI ROCm container'
 compose run --rm --no-deps --pull never -T --entrypoint python3 comfyui - < "$SOURCE/scripts/verify_gpu_compute.py"
-log 'Checking GPU visibility in the built llama.cpp runtime'
-if ! LLAMA_DEVICES=$(compose run --rm --no-deps --pull never -T --entrypoint llama-server llama-cpp --list-devices 2>&1); then
+log 'Checking GPU visibility in the selected llama.cpp runtime'
+if ! LLAMA_DEVICES=$(compose run --rm --no-deps --pull never -T llama-cpp --list-devices 2>&1); then
   printf '%s\n' "$LLAMA_DEVICES" >&2
   die 'The llama.cpp GPU runtime check failed.'
 fi

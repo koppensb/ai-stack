@@ -38,18 +38,26 @@ def source_commit(repo, ref):
 
 
 def build_override(services):
-    """Use one llama.cpp revision across devices and label the images actually built."""
+    """Pin each local build and reuse the same commit for shared source refs."""
     pins = {}
+    resolved = {}
     for service, keys in (('llama-cpp', ('LLAMA_CPP_REF',)),
+                          ('llama-cpp-small', ('LLAMA_CPP_REF',)),
                           ('comfyui', ('COMFYUI_REF', 'COMFYUI_GGUF_REF'))):
+        if 'build' not in services[service]:
+            continue
         args = services[service]['build']['args']
-        commits = {key: source_commit(SOURCE_REPOS[key], args[key]) for key in keys}
+        commits = {}
+        for key in keys:
+            ref = args[key]
+            if (key, ref) not in resolved:
+                resolved[key, ref] = source_commit(SOURCE_REPOS[key], ref)
+            commits[key] = resolved[key, ref]
         pins[service] = {'build': {
             'no_cache': False,
             'args': commits,
             'labels': {SOURCE_LABEL + key: commit for key, commit in commits.items()},
         }}
-    pins['llama-cpp-small'] = pins['llama-cpp']
     return {'services': pins}
 
 
@@ -83,7 +91,7 @@ def main():
     config = json.loads(subprocess.check_output(command + ['config', '--format', 'json'], env=env))
     if args.prepare_builds:
         write_json(root/'compose.install.yml', build_override(config['services']))
-        print('Pinned llama.cpp, ComfyUI and GGUF node source commits in compose.install.yml.')
+        print('Pinned source commits for the selected local inference builds in compose.install.yml.')
         return
     services, inventory = {}, {}
     for name, service in config['services'].items():

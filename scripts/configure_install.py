@@ -52,8 +52,17 @@ def choose_setting(label, choices, saved_key, option, requested):
         raise SystemExit(f'A terminal is required to choose {saved_key}. Use --non-interactive for unattended installation.')
 
 
-llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
-                               '--llama-backend', os.environ.get('AI_INSTALL_LLAMA_BACKEND', ''))
+llama_source = choose_setting('llama.cpp GPU image', ('local', 'rdna-boosts'), 'LLAMA_CPP_IMAGE_SOURCE',
+                              '--llama-image', os.environ.get('AI_INSTALL_LLAMA_IMAGE', ''))
+requested_backend = os.environ.get('AI_INSTALL_LLAMA_BACKEND', '')
+if llama_source == 'rdna-boosts':
+    if requested_backend == 'vulkan':
+        raise SystemExit('RDNA Boosts uses ROCm. Choose --llama-image local for Vulkan.')
+    llama_backend = 'rocm'
+    print('RDNA Boosts uses the published ROCm GPU image. Source revisions apply only to local builds.')
+else:
+    llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
+                                   '--llama-backend', requested_backend)
 small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
                               '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
 
@@ -124,7 +133,7 @@ updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
            'LLAMA_CPP_SMALL_DEVICE': small_device, 'WAN_VIDEO': wan_video,
-           'LLAMA_CPP_BACKEND': llama_backend,
+           'LLAMA_CPP_IMAGE_SOURCE': llama_source, 'LLAMA_CPP_BACKEND': llama_backend,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.

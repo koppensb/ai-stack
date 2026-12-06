@@ -306,7 +306,7 @@ sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50
 Replace the IP address with the Ubuntu VM's IP or DNS name. The installer uses
 its own directory as the source and deploys to `/opt/ai-stack`. It installs
 Docker, Compose, Buildx and AMD Container Toolkit, creates credentials and TLS,
-builds llama.cpp with the selected GPU backend and ComfyUI with ROCm, downloads
+builds llama.cpp locally or pulls the selected RDNA Boosts GPU image, builds ComfyUI with ROCm, downloads
 every chat preset, the Qwen image assets and any selected Wan video weights,
 checks startup and enables systemd autostart.
 Only files listed in `scripts/deployment_files.txt` are copied into `/opt/ai-stack`.
@@ -716,10 +716,11 @@ sudo chmod 600 config/nginx/certs/nginx.key
 
 `llama-cpp`, `comfyui`, `openwebui` and `playwright` have Compose build definitions.
 Open WebUI uses a Docker Hub base image plus a matching Pandoc binary; see
-[Open WebUI document conversion](INSTALL.md#open-webui-document-conversion). The llama.cpp
+[Open WebUI document conversion](INSTALL.md#open-webui-document-conversion). The local llama.cpp
 image is tagged `llama_cpp_rocm:latest` or `llama_cpp_vulkan:latest` according
 to `LLAMA_CPP_BACKEND` in `.env` (default `rocm`). For installer-managed updates
-see [backend selection](INSTALL.md#choose-the-llamacpp-gpu-backend). For a manual
+see [GPU image selection](INSTALL.md#choose-the-llamacpp-gpu-image) for the prebuilt
+RDNA Boosts option and [backend selection](INSTALL.md#choose-the-llamacpp-gpu-backend) for local builds. For a manual
 build, determine the GPU target with `rocminfo`, then build with
 `ROCM_GFX_TARGETS` and `LLAMA_CPP_REF` set in `.env`:
 
@@ -1236,8 +1237,8 @@ bundled size and duration and finish other GPU jobs first.
 Open WebUI uses llama.cpp for chat and the internal ComfyUI service for images.
 The separate `llama-cpp-small` service provides Small Q4_K_M for Open WebUI
 tasks, configured in
-`config/llama-cpp-small/models.ini`. It shares the model cache and builds its own
-CPU, ROCm or Vulkan image. Its internal API is at `http://llama-cpp-small:8000/v1`.
+`config/llama-cpp-small/models.ini`. It shares the model cache and uses the selected
+GPU image source or a native CPU build. Its internal API is at `http://llama-cpp-small:8000/v1`.
 No host port is published. Small loads at startup. Set
 `LLAMA_CPP_SMALL_DEVICE` to `cpu` or `gpu` in `.env`, or choose it in the
 installer. See [Small model settings](CONFIGURATION.md#current-wiring-to-keep-in-mind)

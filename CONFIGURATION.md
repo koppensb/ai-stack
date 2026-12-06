@@ -12,6 +12,7 @@ running deployment's saved settings.
 | `.env.example` / deployed `.env` | Deployment paths, credentials, image references, resource limits and service options | Recreate affected containers; rebuild for build arguments |
 | `docker-compose.yml` | Networks, mounts, service arguments, environment mappings and health checks | Recreate affected containers |
 | `llama_cpp_rocm.dockerfile` | ROCm, Vulkan and native CPU builds of the llama.cpp server/downloader | Rebuild the affected image and recreate its service |
+| `compose.llama-images.yml` | Image or build selection for each llama.cpp router | Rerun the installer to prepare the selected images, refresh their locks and recreate the routers |
 | `comfyui_rocm.dockerfile` | Latest stable ComfyUI, GGUF nodes and completion-time VRAM cleanup patch | Rebuild image and recreate ComfyUI |
 | `playwright.dockerfile`, `config/playwright/` | Remote Chromium server, launch policy, seccomp profile and sandbox health check | Derive build inputs, rebuild and recreate browser |
 | `config/web-egress/proxy.py` | Public-only HTTP/HTTPS proxy for browser traffic | Recreate proxy |
@@ -234,11 +235,14 @@ review:
 - The main router and Big preset leave context sizing to llama.cpp at model load.
 - `LLAMA_CPP_MODELS_MAX` limits the number of models loaded on the main router
   (default 1). Recreate `llama-cpp` after changing it.
-- `LLAMA_CPP_BACKEND` selects `rocm` (default for existing and new installations)
+- `LLAMA_CPP_IMAGE_SOURCE` selects the local build (default) or `rdna-boosts`.
+  The published RDNA Boosts image uses ROCm for Big and GPU-mode Small. CPU-mode
+  Small uses the native local build. Use `--llama-image` to change the selection.
+- For local builds, `LLAMA_CPP_BACKEND` selects `rocm` (default)
   or `vulkan` for Big and GPU-mode Small. The Vulkan image includes the Mesa
   Radeon driver. Use the installer's `--llama-backend` option to switch,
   rebuild, refresh the image lock and recreate the services.
-- Both routers build from upstream llama.cpp at `LLAMA_CPP_REF`.
+- Local router images build from upstream llama.cpp at `LLAMA_CPP_REF`.
 - `LLAMA_CPP_GPU_LAYERS` and `LLAMA_CPP_BATCH_SIZE` control GPU offloading and
   logical prompt batch size only for Small in GPU mode. This profile uses a
   q8_0 KV cache and Flash Attention.

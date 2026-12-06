@@ -18,9 +18,31 @@ Deployment is fixed to `/opt/ai-stack`.
 For file responsibilities, configuration precedence, and workflow formats, see
 [CONFIGURATION.md](CONFIGURATION.md).
 
+## Choose the llama.cpp GPU image
+
+On installation and update, the installer offers `local` (the existing stack
+build) and `rdna-boosts`. Enter keeps the saved choice. New installations and
+older configurations without a selection default to `local`. An explicit
+`--llama-image` skips this prompt. Unattended runs reuse the saved selection.
+
+```bash
+# Switch an existing installation to the published ROCm image
+sudo bash install_ai_stack.sh --update-files --llama-image rdna-boosts
+
+# Switch back to the local build (choose rocm or vulkan)
+sudo bash install_ai_stack.sh --update-files --llama-image local --llama-backend rocm
+```
+
+RDNA Boosts pulls `ghcr.io/stew675/llama-cpp-rdna-boosts:rocm-10.2` for Big
+and for Small in GPU mode. Selecting it also switches a saved Vulkan backend
+to ROCm. Small in CPU mode uses the native local build from `LLAMA_CPP_REF`.
+Both choices use the existing presets, API keys and model cache. Installer
+updates refresh the selected image and lock its local identity for systemd.
+See the [publisher's container documentation](https://github.com/stew675/llama-cpp-rdna-boosts/blob/main/CONTAINERS.md).
+
 ## Choose the llama.cpp GPU backend
 
-The installer asks which backend to build for Big and for Small when Small
+With the local image, the installer asks which backend to build for Big and for Small when Small
 runs on the GPU. Press Enter to accept the saved choice. New installations
 and deployments without `LLAMA_CPP_BACKEND` default to `rocm`.
 `--non-interactive` uses the saved value or the default.
@@ -42,7 +64,7 @@ the same model cache. Small in CPU mode uses its native CPU build. ComfyUI
 uses ROCm-enabled PyTorch in both configurations, so the AMD driver,
 `rocminfo` and AMD Container Toolkit prerequisites apply to both.
 
-Both routers build from the upstream llama.cpp revision in `LLAMA_CPP_REF`.
+Local builds use the upstream llama.cpp revision in `LLAMA_CPP_REF`.
 On an existing deployment, run the updated installer with `--update-files`
 to rebuild the images and refresh the boot image lock.
 
@@ -448,8 +470,8 @@ sudo docker compose -f docker-compose.yml -f compose.install.yml logs -f
 sudo systemctl status ai-stack
 ```
 
-The compatibility override repeats the GPU target and upstream llama.cpp revision
-arguments from the base Compose file. The shared `ai-stack.service` starts prebuilt images with `--no-build --pull
+The build override pins the source revisions used by local builds.
+The shared `ai-stack.service` starts installed images with `--no-build --pull
 never`; boot performs no model prefetch. Shutdown stops containers and preserves
 data. Updates and downloads are performed explicitly through the installer.
 
@@ -461,7 +483,7 @@ compatibility or inference correctness. The installer performs live
 readiness, GPU visibility, workflow-schema and Prometheus checks on the host.
 The GPU bootstrap adds a small compute test; these checks do not perform model inference. Validate one chat completion, one image
 generation and one reference-image edit on the actual GPU after installation.
-Before each install or update, the installer resolves the llama.cpp revision,
+Before each install or update, the installer resolves any locally built llama.cpp revision,
 latest stable ComfyUI release and GGUF node revision to commits. It builds with
 `compose.install.yml` so identical revisions can reuse Docker's cache. The
 image inventory records the built source commits. Boot uses the local image lock.

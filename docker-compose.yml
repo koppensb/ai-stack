@@ -71,18 +71,11 @@ services:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/models:/opt/ComfyUI/models
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/custom_nodes:/opt/ComfyUI/custom_nodes
 
-  # Main GPU router. Small reuses its build configuration.
+  # Main GPU router. The installer selects its image in the deployed .env.
   llama-cpp:
-    build: &llama-build
-      context: .
-      dockerfile: llama_cpp_rocm.dockerfile
-      # Direct builds can use moving refs. The prepared commit override enables caching.
-      no_cache: true
-      target: gpu-${LLAMA_CPP_BACKEND-rocm}
-      args:
-        ROCM_GFX_TARGETS: ${ROCM_GFX_TARGETS:?Set ROCM_GFX_TARGETS in .env (see .env.example)}
-        LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF in .env (see .env.example)}
-    image: llama_cpp_${LLAMA_CPP_BACKEND-rocm}:latest
+    extends:
+      file: compose.llama-images.yml
+      service: ${LLAMA_CPP_IMAGE_SOURCE:-local}-main
     container_name: llama-cpp
     restart: unless-stopped
     runtime: amd
@@ -141,10 +134,9 @@ services:
 
   # Small uses the selected GPU backend or the independent native CPU build.
   llama-cpp-small:
-    build:
-      <<: *llama-build
-      target: ${LLAMA_CPP_SMALL_DEVICE-gpu}-${LLAMA_CPP_BACKEND-rocm}
-    image: llama_cpp_small:${LLAMA_CPP_SMALL_DEVICE-gpu}-${LLAMA_CPP_BACKEND-rocm}
+    extends:
+      file: compose.llama-images.yml
+      service: ${LLAMA_CPP_IMAGE_SOURCE:-local}-small-${LLAMA_CPP_SMALL_DEVICE-gpu}
     runtime: amd
     shm_size: ${LLAMA_CPP_SMALL_SHM_SIZE:?Set LLAMA_CPP_SMALL_SHM_SIZE in .env (see .env.example)}
     networks:
@@ -174,6 +166,8 @@ services:
           echo 'Small image does not match the configured device. Rebuild it and refresh the image lock.' >&2
           exit 1
         fi
+        # Published RDNA Boosts binaries are in /app. Local builds set PATH.
+        export PATH="$$PATH:/app"
         case "$$LLAMA_CPP_SMALL_DEVICE" in
           cpu)
             exec llama-server "$$@" --device none --gpu-layers 0 --no-op-offload \

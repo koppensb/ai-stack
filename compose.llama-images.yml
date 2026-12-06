@@ -1,0 +1,37 @@
+# Extended by the two routers in docker-compose.yml. Service names match the
+# installer choices so manual Compose commands and systemd select the same image.
+x-local-build: &local-build
+  context: .
+  dockerfile: llama_cpp_rocm.dockerfile
+  no_cache: true
+  args:
+    ROCM_GFX_TARGETS: ${ROCM_GFX_TARGETS:?Set ROCM_GFX_TARGETS in .env (see .env.example)}
+    LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF in .env (see .env.example)}
+
+services:
+  local-main:
+    build:
+      <<: *local-build
+      target: gpu-${LLAMA_CPP_BACKEND-rocm}
+    image: llama_cpp_${LLAMA_CPP_BACKEND-rocm}:latest
+
+  local-small-gpu:
+    build:
+      <<: *local-build
+      target: gpu-${LLAMA_CPP_BACKEND-rocm}
+    image: llama_cpp_small:gpu-${LLAMA_CPP_BACKEND-rocm}
+
+  local-small-cpu: &small-cpu
+    build:
+      <<: *local-build
+      target: cpu-${LLAMA_CPP_BACKEND-rocm}
+    image: llama_cpp_small:cpu-${LLAMA_CPP_BACKEND-rocm}
+
+  rdna-boosts-main: &rdna-boosts
+    image: ghcr.io/stew675/llama-cpp-rdna-boosts:rocm-10.2
+    environment:
+      # Match the local ROCm image within the devices exposed by the AMD runtime.
+      HIP_VISIBLE_DEVICES: "0"
+
+  rdna-boosts-small-gpu: *rdna-boosts
+  rdna-boosts-small-cpu: *small-cpu

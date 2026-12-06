@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prefetch every llama.cpp preset and the configured ComfyUI model assets.
 
-Uses `llama download` in the built image, sharing the router's LLAMA_CACHE.
+Uses `llama download` in each selected router image, sharing its LLAMA_CACHE.
 No inference or GPU model loading is performed. Credentials stay in Compose.
 """
 import argparse
@@ -191,6 +191,8 @@ def compose_command(root):
                '-f', str(root/'docker-compose.yml')]
     if (root/'compose.install.yml').exists():
         command += ['-f', str(root/'compose.install.yml')]
+    if (root/'compose.image-lock.json').exists():
+        command += ['-f', str(root/'compose.image-lock.json')]
     return command
 
 
@@ -228,8 +230,11 @@ def main():
     # --no-deps prevents startup of the stack; no service ports are published.
     for service, name, download_args in plan:
         print('Downloading/checking ' + name, flush=True)
-        subprocess.run(command + ['run', '--rm', '--no-deps', '-T', '--entrypoint', 'llama',
-                                  service, 'download', *download_args], env=env, check=True)
+        # The published image keeps its tools in /app. Forward model arguments
+        # as positional parameters so the shell never interprets preset values.
+        subprocess.run(command + ['run', '--rm', '--no-deps', '-T', '--entrypoint', '/bin/sh',
+                                  service, '-ec', 'export PATH="$PATH:/app"; exec llama download "$@"',
+                                  'llama-download', *download_args], env=env, check=True)
     volumes = config['services']['comfyui']['volumes']
     models = next(v['source'] for v in volumes if v['target'] == '/opt/ComfyUI/models')
     download_image_models(models, assets)
