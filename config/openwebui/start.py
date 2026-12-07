@@ -7,6 +7,7 @@ from pathlib import Path
 
 from apply_openwebui_parameters import SEARCH_LANGUAGE_POLICY
 from apply_context_compaction import COMPACTION_PROMPT
+from apply_open_terminal import terminal_connection
 
 CONFIG = Path(__file__).resolve().parent
 # API-format graphs and mapping files must be edited together. Native ComfyUI
@@ -107,26 +108,13 @@ TASK_PROMPTS = (
 )
 
 
-def terminal_connection():
-    key = os.environ["OPEN_TERMINAL_API_KEY"]
-    if not key.strip():
-        raise ValueError("OPEN_TERMINAL_API_KEY must not be empty")
-    return {
-        "id": "ai-stack-open-terminal",
-        "name": "Open Terminal",
-        "url": "http://terminals:3000",
-        "key": key,
-        "auth_type": "bearer",
-        "enabled": True,
-        # Fail closed until the startup helper resolves the explicit access group.
-        "config": {"access_grants": []},
-    }
-
-
 def main():
     # Defaults for startup; setup helpers explicitly migrate persisted settings.
     os.environ.update(load_workflows())
-    os.environ["TERMINAL_SERVER_CONNECTIONS"] = json.dumps([terminal_connection()])
+    connection = terminal_connection()
+    os.environ["MACHINE_CONNECTIONS"] = json.dumps([connection])
+    connection.pop("server_type")
+    os.environ["TERMINAL_SERVER_CONNECTIONS"] = json.dumps([connection])
     for env_key, _, template in TASK_PROMPTS:
         os.environ[env_key] = template
     os.environ["TASK_MODEL_PARAMS"] = json.dumps(TASK_MODEL_PARAMS)

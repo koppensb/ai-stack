@@ -571,9 +571,11 @@ permissions are intentionally unchanged.
 
 ## Per-user terminals
 
-Open WebUI connects to `http://terminals:3000`. Terminals creates and starts a
-separate Open Terminal container on first use for each authorized user. Files in
-`/home/user` persist under `data/terminals/terminals/<user-id>`. Idle cleanup is
+Open WebUI connects to `http://terminals:3000` as a machine orchestrator.
+The stack provisions a user-scoped template named **Open Terminal** and assigns
+it to Coding. WebUI supplies the authenticated user and template ID during tool
+discovery and execution. Each user's container starts on first use. Home
+directories persist under `data/terminals/terminals/`. Idle cleanup is
 disabled and no scheduled reset is installed. Access remains restricted to the
 `Terminal-Zugriff` group and administrators.
 

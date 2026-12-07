@@ -15,7 +15,7 @@ async def terminal_grants(groups, group_form, owner_id):
     if group is None:
         group = await groups.insert_new_group(owner_id, group_form(
             name=name,
-            description="Members may execute commands in the shared AI Stack terminal. Add only trusted users.",
+            description="Members may execute commands in their personal AI Stack terminal. Add only trusted users.",
             permissions={}, data={"ai_stack_managed_by": GROUP_MARKER, "config": {"share": False}},
         ))
     if group is None:
@@ -47,9 +47,6 @@ async def apply_security(config, users, groups, group_form):
     if owner is not None:
         if owner.role != "admin":
             raise RuntimeError("First user must be an administrator")
-        from apply_open_terminal import connection_settings
-        grants = await terminal_grants(groups, group_form, owner.id)
-        updates.update(await connection_settings(config, grants))
         if os.environ.get("CLOSE_SIGNUP_AFTER_BOOTSTRAP", "true").lower() == "true":
             updates["ui.enable_signup"] = False
         if not await config.get(SECURITY_KEY):
@@ -61,3 +58,7 @@ async def apply_security(config, users, groups, group_form):
             raise RuntimeError(f"Failed to save security setting {key}; safe to retry")
     if owner is not None:
         await config.upsert({SECURITY_KEY: True})
+        # Signup and provider security must also take effect if Terminals is offline.
+        from apply_open_terminal import save_connection
+        grants = await terminal_grants(groups, group_form, owner.id)
+        await save_connection(config, grants)

@@ -17,6 +17,7 @@ import sys
 
 # Also support the documented stdin invocation inside the container.
 sys.path.insert(0, "/etc/openwebui")
+from apply_open_terminal import CONNECTION_ID, SELECTOR_KEY
 from apply_context_compaction import COMPACTION_KEY, apply_compaction
 
 # Workspace IDs are stable handles used by saved chats. Base-model parameters
@@ -45,7 +46,7 @@ CODING_TERMINAL_KEY = "ai_stack.model_presets.coding_terminal_tools_v1"
 CHAT_MODEL_KEY = "ai_stack.model_presets.big_chat_v1"
 BACKEND_SAMPLING_KEY = "ai_stack.model_presets.backend_sampling_v1"
 SEARCH_LANGUAGE_KEY = "ai_stack.search_language_v1"
-TERMINAL_ID = "ai-stack-open-terminal"
+CODING_SELECTOR_KEY = "ai_stack.model_presets.coding_machine_selector"
 
 CODING_SYSTEM_PROMPT = """You are Coding, an experienced software developer. You create, analyze, improve, and review code. Your solutions are correct, clear, secure, and maintainable.
 
@@ -236,7 +237,7 @@ async def apply_search_language(models, form_type, config):
     await resolve(config.upsert({SEARCH_LANGUAGE_KEY: True}))
 
 
-def terminal_meta(existing, role):
+def terminal_meta(existing, role, selector):
     """Enable the managed terminal only for Coding among the managed presets."""
     meta = dict(existing or {})
     enabled = role == "Coding"
@@ -244,11 +245,39 @@ def terminal_meta(existing, role):
     if enabled:
         capabilities["builtin_tools"] = True
     meta["capabilities"] = capabilities
+    meta.pop("machineId", None)
     if enabled:
-        meta["terminalId"] = TERMINAL_ID
+        # WebUI also reads terminalId on releases predating the Machines rename.
+        meta["terminalId"] = selector
     else:
         meta.pop("terminalId", None)
     return meta
+
+
+async def migrate_coding_selector(models, form_type, previous, selector):
+    """Update a former bundled selection without resetting an edited Coding preset."""
+    model_id = "ai-stack-coding"
+    model = await resolve(models.get_model_by_id(model_id))
+    if model is None:
+        raise RuntimeError("Missing managed Coding preset.")
+    data = model.model_dump(exclude={"access_grants"})
+    meta = data.get("meta") or {}
+    if meta.get("ai_stack_managed_by") != MANAGED_BY or model.base_model_id != MODEL_PRESETS[model_id][1]:
+        raise RuntimeError("Refusing to change an unrelated Coding preset.")
+    field = "machineId" if "machineId" in meta else "terminalId"
+    current = meta.get(field)
+    former_ids = {CONNECTION_ID, previous}
+    if selector.startswith("template:"):
+        former_ids.add(selector.removeprefix("template:").rsplit(":", 1)[0])
+    if not current or current == selector or current not in former_ids:
+        return
+    data["meta"] = {**meta, field: selector}
+    if field == "machineId":
+        data["meta"].pop("terminalId", None)
+    await resolve(models.update_model_by_id(model_id, form_type(**data)))
+    saved = await resolve(models.get_model_by_id(model_id))
+    if saved is None or saved.model_dump()["meta"].get(field) != selector:
+        raise RuntimeError("Failed to save the Coding machine selection; safe to retry.")
 
 
 def native_tool_params(existing):
@@ -256,7 +285,7 @@ def native_tool_params(existing):
     return {**(existing or {}), "function_calling": "native"}
 
 
-async def ensure_coding_terminal(models, form_type):
+async def ensure_coding_terminal(models, form_type, selector):
     """Migrate terminal selection only, preserving prompts and access grants."""
     targets = []
     # Validate every managed identity before changing any preset.
@@ -268,7 +297,7 @@ async def ensure_coding_terminal(models, form_type):
         if (data.get("meta", {}).get("ai_stack_managed_by") != MANAGED_BY
                 or model.base_model_id != base_id):
             raise RuntimeError(f"Refusing to change terminal for unrelated model {model_id}")
-        data["meta"] = terminal_meta(data.get("meta"), role)
+        data["meta"] = terminal_meta(data.get("meta"), role, selector)
         if role == "Coding":
             data["params"] = native_tool_params(data.get("params"))
         targets.append((model_id, role, data))
@@ -281,7 +310,7 @@ async def ensure_coding_terminal(models, form_type):
             params = params.model_dump()
         enabled = role == "Coding"
         if ((meta.get("capabilities") or {}).get("terminal") is not enabled
-                or (enabled and meta.get("terminalId") != TERMINAL_ID)
+                or (enabled and meta.get("terminalId") != selector)
                 or (enabled and (meta.get("capabilities") or {}).get("builtin_tools") is not True)
                 or (enabled and params.get("function_calling") != "native")
                 or (not enabled and "terminalId" in meta)):
@@ -537,7 +566,10 @@ async def ensure_chat_model(models, form_type, allow_missing=False):
 
 # Explicit/manual execution reapplies names, system prompts and backend sampling.
 # Normal restarts call bootstrap_once instead to preserve later user edits.
-async def apply_names(models, users, form_type, skip_without_admin=False, grants=None):
+async def apply_names(models, users, form_type, skip_without_admin=False, grants=None, selector=None):
+    if selector is None:
+        from open_webui.models.config import Config
+        selector = await Config.get(SELECTOR_KEY) or CONNECTION_ID
     owner = await resolve(users.get_first_user())
     if owner is None and skip_without_admin:
         print("Model presets deferred: create the first admin, then run apply_openwebui_parameters.py.")
@@ -556,7 +588,7 @@ async def apply_names(models, users, form_type, skip_without_admin=False, grants
                     or existing.base_model_id != base_model_id):
                 raise RuntimeError(f"Refusing to overwrite an unrelated model with ID {model_id}")
             data["name"] = name
-            data["meta"] = terminal_meta(preset_meta(data.get("meta"), name), name)
+            data["meta"] = terminal_meta(preset_meta(data.get("meta"), name), name, selector)
             data["params"] = preset_params(data.get("params"), name)
             result = await resolve(models.update_model_by_id(model_id, form_type(**data)))
         else:
@@ -564,7 +596,7 @@ async def apply_names(models, users, form_type, skip_without_admin=False, grants
             # workspace model, leaving the upstream entry untouched.
             result = await resolve(models.insert_new_model(form_type(
                 id=model_id, base_model_id=base_model_id, name=name,
-                params=preset_params({}, name), meta=terminal_meta(preset_meta({"ai_stack_managed_by": MANAGED_BY}, name), name),
+                params=preset_params({}, name), meta=terminal_meta(preset_meta({"ai_stack_managed_by": MANAGED_BY}, name), name, selector),
             ), owner.id))
         saved_params = result.params if result is not None else {}
         if hasattr(saved_params, "model_dump"):
@@ -734,6 +766,8 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     searched = await resolve(config.get(ALLROUND_WEB_SEARCH_KEY))
     image_enabled = await resolve(config.get(IMAGE_GENERATION_KEY))
     video_prompt_added = await resolve(config.get(VIDEO_PROMPT_KEY))
+    selector = await resolve(config.get(SELECTOR_KEY)) or CONNECTION_ID
+    previous_selector = await resolve(config.get(CODING_SELECTOR_KEY))
     terminal_configured = await resolve(config.get(CODING_TERMINAL_KEY))
     chat_migrated = await resolve(config.get(CHAT_MODEL_KEY))
     sampling_migrated = await resolve(config.get(BACKEND_SAMPLING_KEY))
@@ -742,7 +776,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     # Completed migrations do not enforce sharing continuously; later admin
     # changes persist until the helper is explicitly reapplied.
     if all((initialized, shared, cached, searched, image_enabled, video_prompt_added,
-            terminal_configured, chat_migrated, compacted, language_configured, sampling_migrated)):
+            terminal_configured, selector == previous_selector, chat_migrated, compacted, language_configured, sampling_migrated)):
         return True
     owner = await resolve(users.get_first_user())
     if owner is None:
@@ -750,7 +784,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     if owner.role != "admin":
         raise RuntimeError("The first Open WebUI user is not an administrator.")
     if not initialized:
-        await apply_names(models, users, form_type, grants=grants)
+        await apply_names(models, users, form_type, grants=grants, selector=selector)
         await resolve(config.upsert({BOOTSTRAP_KEY: True, PUBLIC_ACCESS_KEY: True,
                                      PROMPT_CACHE_KEY: True, CHAT_MODEL_KEY: True}))
         print("Initial model presets applied. Refresh Open WebUI to see them.", flush=True)
@@ -773,8 +807,11 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
         await ensure_image_generation(models, form_type, enable_image_tools=not image_enabled)
         await resolve(config.upsert({IMAGE_GENERATION_KEY: True, VIDEO_PROMPT_KEY: True}))
     if not terminal_configured:
-        await ensure_coding_terminal(models, form_type)
-        await resolve(config.upsert({CODING_TERMINAL_KEY: True}))
+        await ensure_coding_terminal(models, form_type, selector)
+        await resolve(config.upsert({CODING_TERMINAL_KEY: True, CODING_SELECTOR_KEY: selector}))
+    elif previous_selector != selector:
+        await migrate_coding_selector(models, form_type, previous_selector, selector)
+        await resolve(config.upsert({CODING_SELECTOR_KEY: selector}))
     if not compacted:
         await apply_compaction(models, form_type, config)
     if not language_configured:

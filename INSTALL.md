@@ -419,11 +419,18 @@ group grants are preserved. For first use and a GPU render check, see
 
 ## Open Terminal
 
-Open WebUI connects to `http://terminals:3000`. Terminals creates and starts a
-separate Open Terminal container on first use for each authorized user. Files in
-`/home/user` persist under `data/terminals/terminals/<user-id>`. Idle cleanup is
+Open WebUI connects to `http://terminals:3000` as a machine orchestrator.
+The stack provisions a user-scoped template named **Open Terminal** and assigns
+it to Coding. WebUI supplies the authenticated user and template ID during tool
+discovery and execution. Each user's container starts on first use. Home
+directories persist under `data/terminals/terminals/`. Idle cleanup is
 disabled and no scheduled reset is installed. Access remains restricted to the
 `Terminal-Zugriff` group and administrators.
+
+The startup migration updates the former Coding preset selection. If an existing
+chat saved the old machine ID, select **Open Terminal** in that chat or start a
+new Coding chat. Moving to a template creates a new per-user workspace. Existing
+workspace directories stay on disk and can be migrated separately.
 
 The orchestrator alone mounts the Docker socket (host-level privileges); user
 containers have no socket. The dedicated `ai-stack-terminals` network provides
