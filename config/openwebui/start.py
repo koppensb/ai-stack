@@ -1,6 +1,7 @@
 """Load Qwen workflows and the managed terminal before starting Open WebUI."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,13 @@ TASK_PROMPTS = (
 
 def main():
     # Defaults for startup; setup helpers explicitly migrate persisted settings.
+    aliases = os.environ.get("PUBLIC_ALIAS_ORIGINS", "")
+    if aliases:
+        origins = aliases.lower().split(",")
+        # Reject wildcards and upstream list separators even on manual Compose starts.
+        if not all(re.fullmatch(r"https://[a-z0-9.-]+:8443", origin) for origin in origins):
+            raise ValueError("PUBLIC_ALIAS_ORIGINS requires comma-separated https://HOST:8443 origins")
+        os.environ["CORS_ALLOW_ORIGIN"] += ";" + ";".join(origins)
     os.environ.update(load_workflows())
     connection = terminal_connection()
     os.environ["MACHINE_CONNECTIONS"] = json.dumps([connection])

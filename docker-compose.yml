@@ -230,7 +230,7 @@ services:
       start_interval: 30s
 
   nginx:
-    image: nginx:stable
+    image: nginx:stable-trixie
     container_name: nginx
     restart: unless-stopped
     networks:
@@ -248,10 +248,11 @@ services:
       grafana:
         condition: service_started
     environment:
+      PUBLIC_ALIAS_ORIGINS: "${PUBLIC_ALIAS_ORIGINS:-}"
       PUBLIC_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:8443
       COMFYUI_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:${COMFYUI_HTTPS_PORT:?Set COMFYUI_HTTPS_PORT}
       VIDEO_GENERATION_TIMEOUT: "${VIDEO_GENERATION_TIMEOUT:-3600}"
-      NGINX_ENVSUBST_FILTER: "^(PUBLIC_ORIGIN|COMFYUI_ORIGIN|VIDEO_GENERATION_TIMEOUT)$"
+      NGINX_ENVSUBST_FILTER: "^VIDEO_GENERATION_TIMEOUT$"
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx/generated
     ports:
       - "8080:80"
@@ -260,6 +261,7 @@ services:
     volumes:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/certs:/etc/nginx/certs:ro
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/15-alias-origins.sh:/docker-entrypoint.d/15-alias-origins.sh:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/security.conf.template:/etc/nginx/templates/security.conf.template:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/openwebui-timeout.conf.template:/etc/nginx/templates/openwebui-timeout.conf.template:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/comfyui.htpasswd:/etc/nginx/comfyui.htpasswd:ro
@@ -483,6 +485,7 @@ services:
       TOOL_SEARCH_DEFER_BUILTIN_TOOLS: ${TOOL_SEARCH_DEFER_BUILTIN_TOOLS:-false}
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set WEBUI_SECRET_KEY in .env (see .env.example)}
       WEBUI_AUTH: "true"
+      PUBLIC_ALIAS_ORIGINS: "${PUBLIC_ALIAS_ORIGINS:-}"
       CORS_ALLOW_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:8443
       CLOSE_SIGNUP_AFTER_BOOTSTRAP: ${CLOSE_SIGNUP_AFTER_BOOTSTRAP:-true}
       OPEN_TERMINAL_ACCESS_GROUP: ${OPEN_TERMINAL_ACCESS_GROUP:-Terminal-Zugriff}
@@ -644,6 +647,7 @@ services:
       GF_SECURITY_COOKIE_SECURE: "true"
       GF_SECURITY_COOKIE_SAMESITE: lax
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_LIVE_ALLOWED_ORIGINS: "${PUBLIC_ALIAS_ORIGINS:-}"
       GF_SERVER_ROOT_URL: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN in .env (see .env.example)}:8443/grafana/
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "2s"

@@ -1,4 +1,4 @@
-import datetime, getpass, ipaddress, os, pathlib, re, secrets, shutil, subprocess, warnings
+import datetime, getpass, ipaddress, os, pathlib, re, secrets, shutil, subprocess, tempfile, warnings
 from security_settings import is_placeholder, select_llama_key, strong_secret, grafana_key, write_comfyui_auth
 
 root = pathlib.Path('/opt/ai-stack')
@@ -9,17 +9,54 @@ original = path.read_text()
 # service variables before empty/example credentials have been generated.
 result = subprocess.run(['docker', 'compose', '--env-file', str(source/'.env.example'), '--env-file', str(path), '-f', '-', 'config', '--environment'], input='services:\n  bootstrap:\n    image: busybox\n', env={'PATH': os.environ['PATH'], 'HOME': '/root'}, text=True, stdout=subprocess.PIPE, check=True).stdout
 values = dict(line.split('=', 1) for line in result.splitlines() if '=' in line)
-host = os.environ['AI_INSTALL_HOST'] or values.get('PUBLIC_IP_OR_DOMAIN', '')
+
+
+def host_san(name):
+    """Validate a literal DNS name or IPv4 address before it reaches OpenSSL."""
+    try:
+        addr = ipaddress.ip_address(name)
+    except ValueError:
+        if len(name) <= 253 and all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
+                                    for label in name.split('.')):
+            return 'DNS:' + name
+    else:
+        if addr.version == 4:
+            return 'IP:' + name
+    raise SystemExit('Public hosts must be DNS names or IPv4 addresses without a scheme, port or wildcard.')
+
+
+host = (os.environ['AI_INSTALL_HOST'] or values.get('PUBLIC_IP_OR_DOMAIN', '')).lower()
 if not host or host == 'localhost':
     raise SystemExit('Specify --host with the DNS name or IPv4 address of the Ubuntu machine.')
-try:
-    addr = ipaddress.ip_address(host)
-    if addr.version != 4: raise SystemExit('Use an IPv4 address or DNS name for --host.')
-    san = 'IP:' + host
-except ValueError:
-    if len(host) > 253 or not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', p) for p in host.split('.')):
-        raise SystemExit('Invalid DNS name for --host.')
-    san = 'DNS:' + host
+if 'AI_INSTALL_HOST_ALIASES' in os.environ:
+    requested = os.environ['AI_INSTALL_HOST_ALIASES']
+    aliases = [name.strip().lower() for name in requested.split(',')] if requested else []
+else:
+    saved = values.get('PUBLIC_ALIAS_ORIGINS', '')
+    aliases = []
+    for origin in saved.split(',') if saved else []:
+        match = re.fullmatch(r'https://([^/:]+):8443', origin)
+        if not match:
+            raise SystemExit('PUBLIC_ALIAS_ORIGINS must contain comma-separated https://HOST:8443 origins.')
+        aliases.append(match[1].lower())
+hosts = list(dict.fromkeys([host, *aliases]))
+sans = {name: host_san(name) for name in hosts}
+alias_origins = ','.join(f'https://{name}:8443' for name in hosts[1:])
+
+# Check the deployed pair before writing new names or changing credentials.
+certdir = root/'config/nginx/certs'
+crt, certkey = certdir/'nginx.crt', certdir/'nginx.key'
+if crt.exists() != certkey.exists():
+    raise SystemExit('Incomplete TLS certificate pair; restore both nginx.crt and nginx.key before continuing.')
+if crt.exists():
+    extensions = subprocess.check_output(['openssl', 'x509', '-in', str(crt), '-noout', '-ext', 'subjectAltName'], text=True)
+    for name, san in sans.items():
+        is_ip = san.startswith('IP:')
+        # Trust the local leaf only for this name check. CA trust and renewal are operator-managed.
+        check = subprocess.run(['openssl', 'verify', '-partial_chain', '-trusted', str(crt), '-no_check_time',
+                                '-verify_ip' if is_ip else '-verify_hostname', name, str(crt)], capture_output=True)
+        if ('IP Address:' if is_ip else 'DNS:') not in extensions or check.returncode:
+            raise SystemExit(f'Existing {crt} does not verify for {name}. Install a certificate pair covering all public hosts and rerun.')
 
 
 def choose_setting(label, choices, saved_key, option, requested):
@@ -129,7 +166,7 @@ for new_name, old_name in (
 for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
     if values.get(name) == '512':
         updates[name] = '1024'
-updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host,
+updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host, 'PUBLIC_ALIAS_ORIGINS': alias_origins,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
            'LLAMA_CPP_SMALL_DEVICE': small_device, 'WAN_VIDEO': wan_video,
@@ -193,12 +230,17 @@ path.chmod(0o600)
 write_comfyui_auth(root, values.get('COMFYUI_AUTH_USER', 'comfyui'), comfy_password)
 if not secret.exists() or old_key != key:
     secret.touch(mode=0o600); secret.chmod(0o600); secret.write_text(key + '\n')
-# Preserve an existing certificate pair; changing --host does not renew it.
-certdir = root/'config/nginx/certs'
 certdir.mkdir(parents=True, exist_ok=True)
 certdir.chmod(0o1777)
-crt, certkey = certdir/'nginx.crt', certdir/'nginx.key'
-if crt.exists() != certkey.exists(): raise SystemExit('Incomplete TLS certificate pair; fix this first.')
 if not crt.exists():
-    subprocess.run(['openssl', 'req', '-x509', '-nodes', '-newkey', 'rsa:4096', '-days', '365', '-keyout', str(certkey), '-out', str(crt), '-subj', '/CN='+host, '-addext', 'subjectAltName='+san+',DNS:localhost,IP:127.0.0.1'], check=True)
+    all_sans = ','.join(dict.fromkeys([*sans.values(), 'DNS:localhost', 'IP:127.0.0.1']))
+    # Publish only after OpenSSL has generated both files. DNS SANs can exceed the CN length limit.
+    with tempfile.TemporaryDirectory(dir=certdir) as temporary_dir:
+        staging = pathlib.Path(temporary_dir)
+        subprocess.run(['openssl', 'req', '-x509', '-nodes', '-newkey', 'rsa:4096', '-days', '365',
+                        '-keyout', str(staging/'key'), '-out', str(staging/'cert'),
+                        '-subj', '/CN=' + (host if len(host) <= 64 else 'AI Stack'),
+                        '-addext', 'subjectAltName=' + all_sans], check=True)
+        (staging/'key').replace(certkey)
+        (staging/'cert').replace(crt)
 certkey.chmod(0o600); crt.chmod(0o644)

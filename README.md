@@ -465,7 +465,8 @@ At minimum, replace these example values:
 - `GRAFANA_SECRET_KEY`: stable random encryption key; see [SECURITY.md](SECURITY.md) before upgrading existing databases.
 - `COMFYUI_AUTH_USER` / `COMFYUI_AUTH_PASSWORD`: separate ComfyUI HTTPS login.
 - `SEARXNG_SECRET`: random secret generated with `openssl rand -hex 32`.
-- `PUBLIC_IP_OR_DOMAIN`: hostname or IP used in Grafana links.
+- `PUBLIC_IP_OR_DOMAIN` sets the primary hostname or IPv4 address used in generated links.
+- `PUBLIC_ALIAS_ORIGINS` lists additional HTTPS origins, e.g. `https://ai.home.arpa:8443,https://ai:8443`. The installer accepts the same names via `--host-aliases ai.home.arpa,ai`.
 - `HF_TOKEN`: Hugging Face token, when the selected model requires one.
 
 llama.cpp reads its key from a Docker secret rather than directly from `.env`.
@@ -678,8 +679,9 @@ sudo chmod 644 config/nginx/certs/nginx.crt
 ```
 
 Browsers will warn about this certificate. For remote or production access,
-replace it with a certificate whose subject alternative names contain the value
-of `PUBLIC_IP_OR_DOMAIN`.
+use a trusted certificate whose subject alternative names cover `PUBLIC_IP_OR_DOMAIN`
+and every host in `PUBLIC_ALIAS_ORIGINS`. Use DNS SANs for names and IP SANs for
+IPv4 addresses. Configure DNS separately for each network.
 
 ## 4. Set Persistent-Volume Permissions
 

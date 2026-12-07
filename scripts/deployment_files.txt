@@ -13,6 +13,7 @@ config/llama-cpp/models.ini
 config/llama-cpp-small/models.ini
 config/llama-metrics-discovery/llama_metrics_discovery.py
 config/nginx/nginx.conf
+config/nginx/15-alias-origins.sh
 config/nginx/security.conf.template
 config/nginx/openwebui-timeout.conf.template
 config/prometheus/prometheus.yml

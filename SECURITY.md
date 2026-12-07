@@ -30,8 +30,9 @@ images with a different worker group require matching file ownership.
 
 Open WebUI still calls ComfyUI over the internal Docker network without this
 browser password. Changing the proxy password does not change image workflows.
-Rerun the installer after changing it. The direct browser origin must match
-`PUBLIC_IP_OR_DOMAIN` and `COMFYUI_HTTPS_PORT`; foreign Origin headers are rejected.
+Rerun the installer after changing it. Direct browser origins must use HTTPS, a
+configured primary or alias host and `COMFYUI_HTTPS_PORT`. Foreign Origin headers
+are rejected.
 
 ## Terminal group
 
@@ -95,9 +96,9 @@ remain accessible to authorized host administrators.
 
 ## CORS and browser policy
 
-Open WebUI accepts its configured HTTPS origin including port 8443. The direct
-`/v1/` route enforces the same origin at NGINX and supplies controlled preflight
-headers; wildcard upstream CORS headers are hidden. CLI/server clients without
+Open WebUI accepts the primary and explicitly configured alias HTTPS origins on
+port 8443. The direct `/v1/` route enforces the same allowlist at NGINX and
+supplies controlled preflight headers; wildcard upstream CORS headers are hidden. CLI/server clients without
 Origin remain allowed but must authenticate with the model API key. CORS is not
 an authentication mechanism.
 
@@ -105,8 +106,28 @@ NGINX replaces client-supplied X-Forwarded-For with the immediate client IP. The
 current design assumes NGINX is the outermost proxy. If another trusted proxy is
 added, configure and validate its real-IP trust boundary explicitly.
 
-TLS 1.2/1.3, AEAD ECDHE ciphers and disabled session tickets remain. Unused DHE
-entries were removed. TLS-1.3 cipher and curve selection retain OpenSSL defaults.
+Both HTTPS listeners offer the hybrid TLS 1.3 group `X25519MLKEM768` using
+the official `nginx:stable-trixie` image and Debian's OpenSSL 3.5. It combines
+X25519 and ML-KEM-768 for key exchange. Certificate authentication still uses
+the deployed certificate's signature algorithm. Classical TLS 1.3 groups and
+the existing TLS 1.2 ECDHE cipher suites remain available.
+
+To verify a deployed listener, run these handshakes from an OpenSSL 3.5+
+client. Replace the hostname and supply your CA via `-CAfile` if needed.
+Repeat on the ComfyUI port and for the internal name. Check the protocol and
+peer key exchange group in the output.
+
+```bash
+host=ai.example.com
+port=8443
+for group in X25519MLKEM768 X25519; do
+  openssl s_client -connect "$host:$port" -servername "$host" -verify_hostname "$host" \
+    -verify_return_error -tls1_3 -groups "$group" -brief </dev/null
+done
+openssl s_client -connect "$host:$port" -servername "$host" -verify_hostname "$host" \
+  -verify_return_error -tls1_2 -brief </dev/null
+```
+
 The enforcing CSP additionally restricts objects, base URLs and form submissions.
 A stricter script/connect policy is Report-Only until browser checks cover uploads,
 previews, WebSockets, Grafana and tools. Inspect browser CSP messages; no remote

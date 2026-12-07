@@ -1,16 +1,16 @@
-# Rendered by the official NGINX entrypoint. Only PUBLIC_ORIGIN and COMFYUI_ORIGIN are substituted.
+# Only echo the request Origin after matching the listener-specific allowlist.
 map $http_origin $api_origin_allowed {
     default 0;
     "" 1;
-    "${PUBLIC_ORIGIN}" 1;
+    include /etc/nginx/generated/api-origins.map;
 }
 map $uri $is_model_api {
     default 0;
     ~^/v1/ 1;
 }
-map "$is_model_api:$http_origin" $api_cors_origin {
+map "$is_model_api:$api_origin_allowed" $api_cors_origin {
     default "";
-    "1:${PUBLIC_ORIGIN}" "${PUBLIC_ORIGIN}";
+    "1:1" $http_origin;
 }
 map $api_cors_origin $api_cors_methods {
     "" "";
@@ -24,5 +24,5 @@ map $api_cors_origin $api_cors_headers {
 map $http_origin $comfyui_origin_allowed {
     default 0;
     "" 1;
-    "${COMFYUI_ORIGIN}" 1;
+    include /etc/nginx/generated/comfyui-origins.map;
 }

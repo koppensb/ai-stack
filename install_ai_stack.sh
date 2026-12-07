@@ -9,6 +9,7 @@ trap 'printf "Installation failed (line %s). Fix the issue and run the installer
 SOURCE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 TARGET=/opt/ai-stack
 HOST_NAME=
+unset AI_INSTALL_HOST_ALIASES
 GFX=
 LLAMA_REF=
 LLAMA_BACKEND=
@@ -27,6 +28,8 @@ sudo bash install_ai_stack.sh --host ai.example.local [options]
   --source PATH       Complete ai-stack directory (default: script directory)
   --host HOST         DNS name or IPv4 address without protocol/port
                      Optional for an existing installation
+  --host-aliases LIST  Replace saved aliases with comma-separated DNS names or IPv4 addresses
+                      Pass an empty string to clear aliases; omission keeps them
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
   --llama-image local|rdna-boosts  Build locally (default) or pull the RDNA Boosts ROCm GPU image
   --llama-ref REF     Upstream llama.cpp revision for local builds (saved value or master)
@@ -61,6 +64,10 @@ while (($#)); do
     --no-start) START=0; shift ;;
     --update-files) UPDATE_FILES=1; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
+    --host-aliases)
+      (($# >= 2)) && [[ "$2" != --* ]] || die 'Missing value for --host-aliases.'
+      export AI_INSTALL_HOST_ALIASES="$2"
+      shift 2 ;;
     --source|--host|--gfx|--llama-ref|--llama-backend|--llama-image|--wait|--gpu-driver-series|--small-device|--wan-video)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
