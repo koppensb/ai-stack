@@ -305,8 +305,8 @@ Allround and Image Generation already use native function calling.
 | --- | --- | --- |
 | `ENABLE_CONTEXT_COMPACTION` | `true` | Summarize older history automatically |
 | `CONTEXT_COMPACTION_MODEL` | `Big` | Use the main model to summarize long histories |
-| `CONTEXT_COMPACTION_TOKEN_THRESHOLD` | `65536` | 64K trigger for normal chats |
-| `CONTEXT_COMPACTION_TOKEN_CAP` | `81920` | 80K ceiling for per-model overrides |
+| `CONTEXT_COMPACTION_TOKEN_THRESHOLD` | `131072` | 128K trigger for normal chats |
+| `CONTEXT_COMPACTION_TOKEN_CAP` | `196608` | 192K ceiling for per-model overrides |
 | `CONTEXT_COMPACTION_RETENTION_PERCENTAGE` | `40` | Retain recent messages verbatim, aligned to conversation/tool rounds |
 | `OPENWEBUI_SMALL_COMPACTION_THRESHOLD` | `24576` | Earlier trigger for the `Small` base model and Image Generation preset |
 
@@ -511,7 +511,7 @@ runs `--browser-loader-only` before its final WebUI restart to clear cached sett
 For manual deployment, run the same migration and restart WebUI after recreation.
 
 Runtime defaults are `PLAYWRIGHT_TIMEOUT=30000` milliseconds, 2 CPUs, 2 GiB memory,
-256 processes and 512 MiB shared memory. The browser runs as `pwuser`, with dropped
+256 processes and 2 GiB shared memory. The browser runs as `pwuser`, with dropped
 capabilities, no-new-privileges, read-only root, private shared memory and a bounded
 512 MiB `/tmp` tmpfs. Host kernel/AppArmor policy must permit Chromium's unprivileged
 user namespaces. Health checks require both namespace and Seccomp-BPF sandboxes
@@ -568,6 +568,20 @@ primary origin. For manual Compose deployments, set these values in `.env`,
 supply a certificate covering every host, and recreate NGINX, Open WebUI and
 Grafana. Open WebUI receives the origins as a semicolon-separated CORS list and
 Grafana Live accepts the additional origins for WebSocket connections.
+
+Each Compose service has a private `/dev/shm`. The two llama.cpp routers and
+ComfyUI default to 16 GiB each. All ten other services default to 2 GiB each.
+NGINX, Open WebUI and Playwright have dedicated `*_SHM_SIZE` settings. The
+remaining seven services use `SUPPORT_SHM_SIZE`. The installer migrates the
+former bundled values `OPENWEBUI_SHM_SIZE=256m` and `PLAYWRIGHT_SHM_SIZE=512m`
+to `2g`. For manual upgrades, edit those entries in the deployment `.env`.
+Recreate affected containers to apply the settings.
+
+Each of the ten supporting services has a separate 2 GiB soft RAM reservation.
+Playwright and web-egress also have a 2 GiB total memory limit by default.
+Shared-memory usage counts toward the container's memory budget. Size the host
+for concurrent workloads. User terminal workers are created by the Terminals
+orchestrator and use their own container settings.
 
 The NGINX entrypoint writes exact origin maps for the main and ComfyUI ports
 into its temporary configuration directory. It renders `security.conf.template`

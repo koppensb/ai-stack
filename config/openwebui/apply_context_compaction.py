@@ -31,8 +31,8 @@ Recent messages retained in full:
 
 def settings():
     """Use only config keys implemented by the pinned Open WebUI release."""
-    threshold = int(os.environ.get("CONTEXT_COMPACTION_TOKEN_THRESHOLD", "65536"))
-    cap = int(os.environ.get("CONTEXT_COMPACTION_TOKEN_CAP", "81920"))
+    threshold = int(os.environ.get("CONTEXT_COMPACTION_TOKEN_THRESHOLD", "131072"))
+    cap = int(os.environ.get("CONTEXT_COMPACTION_TOKEN_CAP", "196608"))
     retention = int(os.environ.get("CONTEXT_COMPACTION_RETENTION_PERCENTAGE", "40"))
     if not 0 < threshold <= cap or not 10 <= retention <= 50:
         raise ValueError("Require 0 < compaction threshold <= cap and retention 10..50.")
@@ -55,7 +55,7 @@ async def resolve(value):
 
 async def apply_compaction(models, form_type, config):
     values = settings()
-    small_threshold = int(os.environ.get("OPENWEBUI_SMALL_COMPACTION_THRESHOLD", "8192"))
+    small_threshold = int(os.environ.get("OPENWEBUI_SMALL_COMPACTION_THRESHOLD", "24576"))
     if not 0 < small_threshold <= values["chat.context_compaction.token_cap"]:
         raise ValueError("Small compaction threshold must be positive and within the global cap.")
     targets = []

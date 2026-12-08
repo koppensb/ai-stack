@@ -146,10 +146,9 @@ remain unchanged. Completion is saved in the database, so later restarts preserv
 your edits. No manual script invocation is needed. To explicitly reapply defaults,
 see the model presets section in README.md.
 
-Downloads populate disk caches; they do not load all models into VRAM. Presets
-on the main router remain on demand with `load-on-startup = false`; the separate
-Small preset uses `load-on-startup = true`. The coordinator releases idle
-llama.cpp models when ComfyUI needs VRAM, and releases idle ComfyUI models.
+Downloads populate the disk caches. When the routers start, each loads its
+bundled preset (Big or Small). The coordinator can unload idle main-router
+models when ComfyUI needs VRAM and can release idle ComfyUI models.
 See the README for the polling and concurrency limits.
 
 The package setup follows [Docker's Ubuntu instructions](https://docs.docker.com/engine/install/ubuntu/)

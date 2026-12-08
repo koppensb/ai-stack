@@ -230,8 +230,10 @@ services:
       start_interval: 30s
 
   nginx:
+    mem_reservation: 2g
     image: nginx:stable-trixie
     container_name: nginx
+    shm_size: ${NGINX_SHM_SIZE:-2g}
     restart: unless-stopped
     networks:
       - public-net
@@ -281,6 +283,8 @@ services:
       start_interval: 5s
 
   searxng:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: searxng/searxng:${SEARXNG_VERSION:?Set SEARXNG_VERSION in .env (see .env.example)}
     container_name: searxng
     restart: unless-stopped
@@ -305,6 +309,8 @@ services:
 
   # One process serializes all searches and owns persistent provider cooldowns.
   search-gateway:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: python:3.14-alpine
     container_name: search-gateway
     restart: unless-stopped
@@ -340,6 +346,8 @@ services:
 
   # Provision persistent user terminals on demand; only the orchestrator has Docker access.
   terminals:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: ghcr.io/open-webui/terminals:${TERMINALS_VERSION:-latest}
     restart: unless-stopped
     networks:
@@ -365,6 +373,8 @@ services:
       start_period: 60s
 
   web-egress:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: python:3.14-alpine
     restart: unless-stopped
     command: ["python", "/etc/web-egress/proxy.py"]
@@ -374,7 +384,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 64
-    mem_limit: 128m
+    mem_limit: 2g
     cpus: 0.5
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
@@ -390,6 +400,7 @@ services:
       start_interval: 2s
 
   playwright:
+    mem_reservation: 2g
     build:
       context: .
       dockerfile: playwright.dockerfile
@@ -407,7 +418,7 @@ services:
     pids_limit: ${PLAYWRIGHT_PIDS_LIMIT:-256}
     mem_limit: ${PLAYWRIGHT_MEMORY_LIMIT:-2g}
     cpus: ${PLAYWRIGHT_CPU_LIMIT:-2}
-    shm_size: ${PLAYWRIGHT_SHM_SIZE:-512m}
+    shm_size: ${PLAYWRIGHT_SHM_SIZE:-2g}
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m,mode=1777
     networks: [browser-net]
@@ -425,6 +436,7 @@ services:
   # The wrapper loads workflow JSON and starts the one-time preset helper.
   # Saved admin settings can override environment defaults in existing databases.
   openwebui:
+    mem_reservation: 2g
     build:
       context: .
       dockerfile: openwebui_pandoc.dockerfile
@@ -435,6 +447,7 @@ services:
     image: ai-stack-openwebui:latest
     pull_policy: never
     container_name: openwebui
+    shm_size: ${OPENWEBUI_SHM_SIZE:-2g}
     command: ["python", "/etc/openwebui/start.py"]
     restart: unless-stopped
     depends_on:
@@ -476,10 +489,10 @@ services:
       DEFAULT_INTERFACE_SETTINGS: '{"terminalFileDisplay":"inline"}'
       ENABLE_CONTEXT_COMPACTION: ${ENABLE_CONTEXT_COMPACTION:-true}
       CONTEXT_COMPACTION_MODEL: ${CONTEXT_COMPACTION_MODEL:-Big}
-      CONTEXT_COMPACTION_TOKEN_THRESHOLD: ${CONTEXT_COMPACTION_TOKEN_THRESHOLD:-65536}
-      CONTEXT_COMPACTION_TOKEN_CAP: ${CONTEXT_COMPACTION_TOKEN_CAP:-81920}
+      CONTEXT_COMPACTION_TOKEN_THRESHOLD: ${CONTEXT_COMPACTION_TOKEN_THRESHOLD:-131072}
+      CONTEXT_COMPACTION_TOKEN_CAP: ${CONTEXT_COMPACTION_TOKEN_CAP:-196608}
       CONTEXT_COMPACTION_RETENTION_PERCENTAGE: ${CONTEXT_COMPACTION_RETENTION_PERCENTAGE:-40}
-      OPENWEBUI_SMALL_COMPACTION_THRESHOLD: ${OPENWEBUI_SMALL_COMPACTION_THRESHOLD:-8192}
+      OPENWEBUI_SMALL_COMPACTION_THRESHOLD: ${OPENWEBUI_SMALL_COMPACTION_THRESHOLD:-24576}
       ENABLE_TOOL_SEARCH: ${ENABLE_TOOL_SEARCH:-false}
       TOOL_SEARCH_DEFER_THRESHOLD: ${TOOL_SEARCH_DEFER_THRESHOLD:-1024}
       TOOL_SEARCH_DEFER_BUILTIN_TOOLS: ${TOOL_SEARCH_DEFER_BUILTIN_TOOLS:-false}
@@ -549,6 +562,8 @@ services:
   # Polls the MAIN router and ComfyUI only; the Small router is not
   # coordinated or discovered by this instance. See CONFIGURATION.md for limits.
   llama-metrics-discovery:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: python:3.13-alpine
     container_name: llama-metrics-discovery
     restart: unless-stopped
@@ -601,6 +616,8 @@ services:
       start_interval: 2s
 
   prometheus:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: prom/prometheus:latest
     container_name: prometheus
     restart: unless-stopped
@@ -633,6 +650,8 @@ services:
       start_interval: 5s
 
   grafana:
+    mem_reservation: 2g
+    shm_size: ${SUPPORT_SHM_SIZE:-2g}
     image: grafana/grafana:latest
     container_name: grafana
     restart: unless-stopped

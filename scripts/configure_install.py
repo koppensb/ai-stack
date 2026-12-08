@@ -162,6 +162,10 @@ for new_name, old_name in (
 ):
     if new_name not in present_names and old_name in values:
         updates[new_name] = values[old_name]
+# Raise the former browser and WebUI shared-memory defaults on upgrade.
+for name, previous in (('PLAYWRIGHT_SHM_SIZE', '512m'), ('OPENWEBUI_SHM_SIZE', '256m')):
+    if values.get(name) == previous:
+        updates[name] = '2g'
 # Upgrade Small's previous bundled defaults while retaining other saved tuning.
 for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
     if values.get(name) == '512':

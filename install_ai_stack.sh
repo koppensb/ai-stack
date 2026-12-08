@@ -352,4 +352,4 @@ print(f"Grafana: {public}/grafana/ (admin)")
 print(f"ComfyUI: {comfy}/ (HTTPS Basic auth; credentials in .env)")
 '
 printf 'Terminal access: add trusted users to the Terminal-Zugriff group in Open WebUI.\n'
-printf 'Self-signed TLS: expect a browser warning. Model files are downloaded; VRAM loading happens on demand.\n'
+printf 'Self-signed TLS: expect a browser warning. The routers load their configured startup models from the local cache.\n'

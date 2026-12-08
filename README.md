@@ -491,9 +491,8 @@ Compose secrets use the host file permissions; root/docker ownership with mode
 The router presets are defined in `config/llama-cpp/models.ini`. Each section is
 a model ID accepted by the OpenAI-compatible API. The installer prefetches every
 preset, including MTP heads and automatically selected vision projectors, into
-`data/llama-cpp`. The shared chat model keeps `load-on-startup = false`: files are
-available locally, but enter GPU memory only when requested. The first inference
-still needs time to load the weights. For manual setup or after adding presets,
+`data/llama-cpp`. Both bundled presets use `load-on-startup = true`. Each router starts loading
+its model from the local cache at startup. For manual setup or after adding presets,
 build the images and run:
 
 ```bash
@@ -533,12 +532,12 @@ The previous configuration hardcoded `--parallel 1`, serializing requests.
 The Small router uses one slot, so its title, tag and other background tasks
 may queue independently.
 
-Big's slots share the unified KV cache. After the first request loads Big,
+Big's slots share the unified KV cache. After the main router loads Big,
 check `docker compose logs llama-cpp` for the effective context size. See the
 [llama.cpp server options](https://github.com/ggml-org/llama.cpp/tree/master/tools/server).
 
 For an existing deployment, copy the updated Compose file and add
-`LLAMA_CPP_PARALLEL=2` to its `.env`. The installer also backfills this variable
+`LLAMA_CPP_PARALLEL=4` to its `.env` to use the template default. The installer also backfills this variable
 from `.env.example` during updates. Then, on the GPU host in the deployment
 directory, apply the configuration when current requests have finished:
 
@@ -828,9 +827,8 @@ Monitor the first start:
 sudo docker compose logs -f llama-cpp comfyui nginx openwebui
 ```
 
-Press `Ctrl+C` to stop following logs; the containers keep running. A model is
-loaded on demand on the main router; the Small router
-uses `load-on-startup = true`.
+Press `Ctrl+C` to stop following logs; the containers keep running. The main and
+Small routers load their configured models at startup.
 Use the model ID exactly as returned by the API or as written in the section
 header of `models.ini`.
 
@@ -1583,6 +1581,14 @@ and `data/` before upgrades.
 ---
 
 # Troubleshooting
+
+If Open WebUI stops responding, inspect the container before recreating it.
+Use `docker stats --no-stream` for current resource use and, while the container
+is running, `docker exec openwebui df -h /dev/shm` for its shared-memory usage.
+Check the host kernel journal for out-of-memory kills around the incident.
+`OPENWEBUI_SHM_SIZE` limits the private Open WebUI shared-memory filesystem
+(default 2 GiB). To apply a changed value, recreate the Open WebUI container
+with the deployment's Compose files, including its image lock.
 
 - **`unknown or invalid runtime name: amd`:** rerun
   `sudo amd-ctk runtime configure` and restart Docker.
