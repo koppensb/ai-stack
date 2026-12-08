@@ -12,7 +12,16 @@ PROBE = """from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 import json
 import sys
-packages = {name: version(name) for name in ('playwright', 'unstructured')}
+try:
+    packages = {'playwright': version('playwright')}
+except PackageNotFoundError:
+    sys.exit('The built Open WebUI image must contain the Playwright Python client.')
+# Older WebUI loaders used this extractor. Record it when present; only
+# the Playwright client version determines the compatible browser image.
+try:
+    packages['unstructured'] = version('unstructured')
+except PackageNotFoundError:
+    packages['unstructured'] = None
 # Official images copy backend sources rather than installing the open-webui wheel.
 try:
     packages['open-webui'] = version('open-webui')
@@ -37,9 +46,7 @@ def build_settings(packages, info):
     version = packages.get("playwright", "")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Open WebUI must contain a stable Playwright package (major.minor.patch).")
-    if not packages.get("unstructured") or not packages.get("open-webui"):
-        raise ValueError("Open WebUI is missing required web-loader packages.")
-    webui = re.match(r"^(\d+)\.(\d+)\.(\d+)", str(packages["open-webui"]))
+    webui = re.match(r"^(\d+)\.(\d+)\.(\d+)", str(packages.get("open-webui", "")))
     if webui is None or tuple(map(int, webui.groups())) < (0, 12, 0):
         raise ValueError("Open WebUI >= 0.12.0 is required for the managed config API and loader protections.")
     if info.get("Os") != "linux" or info.get("Architecture") != "amd64":

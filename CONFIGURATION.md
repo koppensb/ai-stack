@@ -461,16 +461,18 @@ The existing 50,000-character fetch limit and loader concurrency remain unchange
 There is no manually configured Playwright version. On each explicit install or
 update, `scripts/prepare_playwright.py` inspects the freshly built WebUI image by
 image ID in a read-only, networkless container without deployment mounts. It reads
-installed `playwright`/`unstructured` package versions and WebUI metadata (including
+the installed `playwright` client version and WebUI metadata (including
 `/app/package.json` for source-based official images), then pulls the official
 Linux amd64 `mcr.microsoft.com/playwright/python:v<detected>-noble` image.
-Missing packages, prerelease Playwright versions, unsupported architecture or
+Missing Playwright metadata, prerelease Playwright versions, unsupported architecture or
 unavailable images stop installation; no newer version or distribution is substituted.
 The current helpers require WebUI >= 0.12.0 for its config API and loader protections.
 
 `compose.playwright.json` contains only generated browser build arguments: the
 exact detected package version and the pulled upstream image's registry digest.
 `playwright-inventory.json` records the source WebUI image ID and detected versions.
+Its `packages.unstructured` entry is `null` when the image lacks metadata for
+that extractor. Browser version selection depends only on the Playwright client.
 Neither file contains credentials; both are ignored by Git. The browser Dockerfile
 installs the matching package during build and uses Playwright's bundled CLI
 `launch-server` with `chromiumSandbox: true` and the full `chromium` headless channel
