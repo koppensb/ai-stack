@@ -540,12 +540,11 @@ do not work around it with root, privileged mode or disabled sandboxing.
 
 `openwebui_pandoc.dockerfile` derives `ai-stack-openwebui:latest` from Docker Hub
 `openwebui/open-webui:${OPENWEBUI_VERSION}`. Every explicit build checks for an
-updated base image. The build reads its installed `pypandoc` version and installs
-the exact matching `pypandoc-binary` wheel without dependencies into an isolated
-directory. The existing Python wrapper is retained. `PYPANDOC_PANDOC` selects
-the bundled executable explicitly; the wheel release number is not the Pandoc
-executable version. A missing matching wheel or a failed sandboxed ODT/DOCX
-round trip stops the build. Sandbox protection remains enabled.
+updated base image. A separate Python build stage installs the pinned
+`pypandoc-binary==1.17` wheel. The WebUI image receives its bundled executable
+through `PYPANDOC_PANDOC`. WebUI uses its own Python wrapper when present and
+the wheel's wrapper when the base image omits it. The final image must pass a
+sandboxed Markdown → ODT → DOCX → text conversion before the build succeeds.
 
 Deploy with the updated installer and `--update-files`; it builds the derivative
 and refreshes the image lock before recreating services. Existing credentials

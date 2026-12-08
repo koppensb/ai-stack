@@ -716,7 +716,7 @@ sudo chmod 600 config/nginx/certs/nginx.key
 ## 5. Build the application images
 
 `llama-cpp`, `comfyui`, `openwebui` and `playwright` have Compose build definitions.
-Open WebUI uses a Docker Hub base image plus a matching Pandoc binary; see
+Open WebUI uses a Docker Hub base image plus a pinned Pandoc binary wheel; see
 [Open WebUI document conversion](INSTALL.md#open-webui-document-conversion). The local llama.cpp
 image is tagged `llama_cpp_rocm:latest` or `llama_cpp_vulkan:latest` according
 to `LLAMA_CPP_BACKEND` in `.env` (default `rocm`). For installer-managed updates

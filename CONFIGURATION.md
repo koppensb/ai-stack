@@ -247,10 +247,10 @@ review:
   logical prompt batch size only for Small in GPU mode. This profile uses a
   q8_0 KV cache and Flash Attention.
 - `LLAMA_CPP_SMALL_DEVICE=cpu` builds a ROCm-free llama.cpp image with native CPU
-  instructions and OpenBLAS. It disables GPU offloading, uses an f16 KV cache
-  with automatic Flash Attention selection, and uses the independent
-  `LLAMA_CPP_SMALL_CPU_BATCH_SIZE` (default 1024) for prompt processing. The
-  f16 cache uses more RAM than q8_0 at the same context size.
+  instructions and OpenBLAS. It disables GPU offloading and uses a q8_0 cache
+  for both keys and values with Flash Attention enabled. This reduces KV cache
+  memory at the configured context length. `LLAMA_CPP_SMALL_CPU_BATCH_SIZE`
+  (default 1024) controls the logical batch size for CPU prompt processing.
 - `LLAMA_CPP_SMALL_UBATCH_SIZE` controls Small's physical prompt
   microbatch in both CPU and GPU modes (default 1024). The installer upgrades
   Small's previous batch and microbatch defaults of 512 to 1024, preserving other

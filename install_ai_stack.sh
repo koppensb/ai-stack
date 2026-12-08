@@ -257,7 +257,7 @@ else
   compose build llama-cpp comfyui
   compose build llama-cpp-small
 fi
-log 'Building Open WebUI with matching Pandoc binary and checking document conversion'
+log 'Building Open WebUI with the pinned Pandoc binary wheel and checking document conversion'
 compose build openwebui
 log 'Deriving the remote browser version from the built Open WebUI image'
 python3 "$SOURCE/scripts/prepare_playwright.py" --root "$TARGET"

@@ -172,7 +172,7 @@ services:
           cpu)
             exec llama-server "$$@" --device none --gpu-layers 0 --no-op-offload \
               --batch-size "$$LLAMA_CPP_SMALL_CPU_BATCH_SIZE" \
-              --cache-type-k f16 --cache-type-v f16 --flash-attn auto
+              --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on
             ;;
           gpu)
             exec llama-server "$$@" --gpu-layers "$$LLAMA_CPP_GPU_LAYERS" \
