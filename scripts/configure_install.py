@@ -178,17 +178,14 @@ updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host, 'PUBLIC
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.
-if values.get('IMAGE_GENERATION_MODEL') == 'flux2-dev-Q4_K_M.gguf':
-    updates['IMAGE_GENERATION_MODEL'] = 'qwen-image-2.1-Q4_K_M.gguf'
-    if values.get('IMAGE_SIZE') == '1104x1472':
-        updates['IMAGE_SIZE'] = '1024x1024'
-# Upgrade the bundled generation/editing pair to the unified image model.
+if values.get('IMAGE_GENERATION_MODEL') == 'flux2-dev-Q4_K_M.gguf' and values.get('IMAGE_SIZE') == '1104x1472':
+    updates['IMAGE_SIZE'] = '1024x1024'
 for image_key, previous in (
-    ('IMAGE_GENERATION_MODEL', 'qwen-image-2512-Q4_K_M.gguf'),
-    ('IMAGE_EDIT_MODEL', 'qwen-image-edit-2511-Q4_K_M.gguf'),
+    ('IMAGE_GENERATION_MODEL', ('flux2-dev-Q4_K_M.gguf', 'qwen-image-2512-Q4_K_M.gguf', 'qwen-image-2.1-Q4_K_M.gguf')),
+    ('IMAGE_EDIT_MODEL', ('qwen-image-edit-2511-Q4_K_M.gguf', 'qwen-image-2.1-Q4_K_M.gguf')),
 ):
-    if values.get(image_key) == previous:
-        updates[image_key] = 'qwen-image-2.1-Q4_K_M.gguf'
+    if values.get(image_key) in previous:
+        updates[image_key] = 'Qwen-Image-2.1-FP8.safetensors'
 updates['HF_TOKEN'] = hf_token
 search_secret = values.get('SEARXNG_SECRET', '')
 updates['SEARXNG_SECRET'] = (secrets.token_hex(32)

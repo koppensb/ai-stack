@@ -1410,32 +1410,19 @@ copy. Existing user workflows are preserved.
 For editing, upload your own images in both reference nodes before running;
 `reference-1.png` and `reference-2.png` are placeholders. Both references feed
 `TextEncodeQwenImage21`; the first determines the output canvas. The workflows
-use the same shared diffusion GGUF, Qwen3-VL BF16 encoder and Qwen Image 2.1 VAE
+use the same Unsloth FP8 transformer, Qwen3-VL FP8 encoder and Qwen Image 2.1 VAE
 as the installer. Both use Euler/simple sampling, 40 steps and CFG 1. Generation
 starts at 1024x1024; editing preserves the first reference's aspect ratio at about
 one megapixel, rounded to multiples of 32.
 
-To add the native workflows to an existing deployment, run the updated installer
-with `--update-files`. For a manual update, copy `config/comfyui/workflows` into
-the deployment and update `docker-compose.yml`, then recreate ComfyUI:
-
-```bash
-cd /opt/ai-stack
-sudo docker compose up -d --no-deps --force-recreate comfyui
-```
-
-Refresh ComfyUI after recreation. No image rebuild is needed for these JSON files
-if the deployed image already has the required Qwen/GGUF nodes. An empty native
-workflow list alone does not diagnose an Open WebUI image-generation failure;
-check its saved image settings and ComfyUI logs as described below.
+For existing deployments, run the updated installer with `--update-files` and
+refresh ComfyUI after recreation. The image build installs the Unsloth FP8
+loader alongside the optional GGUF nodes.
 
 The image workflows follow the [official Qwen Image 2.1 ComfyUI templates](https://huggingface.co/Comfy-Org/Qwen-Image-2.1)
-with the [Unsloth Q4_K_M diffusion GGUF](https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF).
-Generation and editing share one model. `TextEncodeQwenImage21` creates both
-conditioning outputs; editing also uses its empty latent matched to the first
-reference. The older sampling-shift and CFG-normalization nodes are unnecessary.
-The bundled GGUF extension uses the leejet fork for `qwen_image21` support.
-Rebuild ComfyUI when upgrading; restarting the old image is insufficient.
+and share the [Unsloth FP8 transformer and text/vision encoder](https://huggingface.co/unsloth/Qwen-Image-2.1-FP8).
+`TextEncodeQwenImage21` creates both conditioning outputs. Editing also uses
+its empty latent matched to the first reference.
 
 | Mode | API workflow | Request mappings |
 | --- | --- | --- |
@@ -1470,29 +1457,33 @@ of 32. `reference.png` is an upload placeholder replaced by Open WebUI.
 
 The installer downloads these three files through `scripts/download_models.py`:
 
-- `unet/qwen-image-2.1-Q4_K_M.gguf`
-- `text_encoders/qwen3vl_8b_bf16.safetensors`
+- `diffusion_models/Qwen-Image-2.1-FP8.safetensors`
+- `text_encoders/Qwen-Image-2.1-text_encoder-FP8.safetensors`
 - `vae/qwen_image_2.1_vae_bf16.safetensors`
 
-The BF16 encoder includes the vision components; no separate vision projector is
-needed. It is larger than the previous quantized encoder. The installer verifies
-file sizes and SHA-256 digests and resumes interrupted `.part` downloads.
-Previously cached models are not deleted automatically. ComfyUI v0.37.0 includes the required nodes;
-the build checks for the new encoder node and GGUF architecture support.
+The two Unsloth files total 16.52 GB on disk. A verified copy of the existing
+BF16 VAE is reused. The downloader checks sizes and SHA-256 digests, resumes
+interrupted downloads and retains previous models. The FP8 encoder includes
+the vision components for reference-image editing.
+
+The bundled transformer loader applies Unsloth's per-row scales on the CPU
+before passing the weights to ComfyUI in BF16. Allow about 14.2 GB for the
+expanded transformer alone, plus working memory, encoder, VAE and activations.
+The loader creates no converted file on disk.
 
 For automated migration, run the updated installer with `--update-files` from
-the source tree. It downloads the models, validates the ComfyUI graph and applies
-the image settings to Open WebUI. The previous bundled image model filenames are migrated to the unified model
-automatically; custom model selections are preserved. For manual migration, copy
-the updated Compose file and complete `config/openwebui/` directory, then update
-these values in the deployed `.env`, preserving other settings/secrets:
+the source tree. It migrates the former bundled model names, rebuilds ComfyUI,
+downloads the weights, validates both workflows and applies them to Open WebUI.
+For manual migration, copy the updated Compose file, ComfyUI Dockerfile,
+`.dockerignore`, `config/comfyui/` and `config/openwebui/` to the deployment.
+Update the model names in the deployed `.env`. The bundled defaults are shown below.
 
 ```dotenv
-IMAGE_GENERATION_MODEL=qwen-image-2.1-Q4_K_M.gguf
+IMAGE_GENERATION_MODEL=Qwen-Image-2.1-FP8.safetensors
 IMAGE_SIZE=1024x1024
 IMAGE_STEPS=40
 ENABLE_IMAGE_EDIT=true
-IMAGE_EDIT_MODEL=qwen-image-2.1-Q4_K_M.gguf
+IMAGE_EDIT_MODEL=Qwen-Image-2.1-FP8.safetensors
 IMAGE_EDIT_SIZE=1024x1024
 ```
 
@@ -1502,6 +1493,7 @@ Then run:
 sudo docker compose --env-file .env config --quiet
 sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-builds
 sudo docker compose -f docker-compose.yml -f compose.install.yml build comfyui
+sudo python3 /path/to/ai-stack/scripts/download_models.py --root "$PWD"
 sudo docker compose up -d --no-deps --force-recreate comfyui openwebui searxng nginx
 sudo docker compose exec -T openwebui python -c 'import sys; sys.path.insert(0, "/etc/openwebui"); exec(compile(sys.stdin.read(), "<setup>", "exec"))' < /path/to/ai-stack/config/openwebui/verify_qwen_workflows.py
 sudo docker compose exec -T openwebui python -c 'import sys; sys.path.insert(0, "/etc/openwebui"); exec(compile(sys.stdin.read(), "<setup>", "exec"))' < /path/to/ai-stack/config/openwebui/apply_qwen_images.py

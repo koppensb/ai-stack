@@ -13,7 +13,7 @@ running deployment's saved settings.
 | `docker-compose.yml` | Networks, mounts, service arguments, environment mappings and health checks | Recreate affected containers |
 | `llama_cpp_rocm.dockerfile` | ROCm, Vulkan and native CPU builds of the llama.cpp server/downloader | Rebuild the affected image and recreate its service |
 | `compose.llama-images.yml` | Image or build selection for each llama.cpp router | Rerun the installer to prepare the selected images, refresh their locks and recreate the routers |
-| `comfyui_rocm.dockerfile` | Latest stable ComfyUI, GGUF nodes and completion-time VRAM cleanup patch | Rebuild image and recreate ComfyUI |
+| `comfyui_rocm.dockerfile` | Latest stable ComfyUI, Unsloth FP8 loader, GGUF nodes and completion-time VRAM cleanup patch | Rebuild image and recreate ComfyUI |
 | `playwright.dockerfile`, `config/playwright/` | Remote Chromium server, launch policy, seccomp profile and sandbox health check | Derive build inputs, rebuild and recreate browser |
 | `config/web-egress/proxy.py` | Public-only HTTP/HTTPS proxy for browser traffic | Recreate proxy |
 | `config/llama-cpp/models.ini` | Main router model IDs, downloads, loading options and Qwen4-35B-A3B sampling defaults | Recreate the router after changing defaults; prefetch assets when changing models |
@@ -129,7 +129,7 @@ Node IDs are local to that graph; request mappings refer only to the API graphs.
 
 | Nodes | Role |
 | --- | --- |
-| 1, 2, 3 | Load diffusion GGUF, Qwen text encoder, and VAE respectively |
+| 1, 2, 3 | Load the Unsloth FP8 transformer, Qwen3-VL FP8 encoder, and BF16 VAE respectively |
 | 6 | `TextEncodeQwenImage21`: positive/negative conditioning and reference-sized empty latent |
 | 8 (generation only) | Allocate an empty output latent |
 | 9 | Sample with 40 steps, CFG 1, Euler/simple, and denoise 1.0 |
@@ -148,8 +148,11 @@ empty sampling latent with matching dimensions. `IMAGE_EDIT_SIZE` is required
 by Open WebUI but does not determine output dimensions. Extra uploads are not
 automatically mapped. The verifier understands the encoder's dynamic image inputs.
 
-Both paths use one diffusion GGUF, a Qwen3-VL BF16 encoder including vision, and
-the Qwen Image 2.1 VAE. Model filenames must match the download manifest.
+Both paths share the same three files from the download manifest.
+`config/comfyui/unsloth_qwen_image.py` applies the transformer's per-row FP8
+scales on the CPU and passes BF16 weights to ComfyUI. The native Qwen
+`CLIPLoader` loads the FP8 text/vision encoder. Rebuild the ComfyUI image
+when updating the bundled loader.
 
 ### Native ComfyUI editor workflows
 

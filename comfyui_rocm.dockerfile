@@ -59,6 +59,7 @@ RUN git clone --filter=blob:none https://github.com/leejet/ComfyUI-GGUF.git \
 RUN python3 -c "from importlib.metadata import version; print(*(f'{p}=={version(p)}' for p in ('torch', 'torchvision', 'torchaudio', 'transformers')), sep='\n')" > /tmp/wan-constraints.txt
 RUN python3 -m pip install -c /tmp/wan-constraints.txt transformers 'diffusers==0.43.0' accelerate ftfy sentencepiece protobuf
 RUN python3 -c "from diffusers import WanPipeline, WanImageToVideoPipeline; from transformers import UMT5EncoderModel; import torch; assert torch.version.hip, 'ROCm-enabled PyTorch is required'"
+COPY config/comfyui/unsloth_qwen_image.py /opt/comfyui-bundled-nodes/unsloth_qwen_image.py
 COPY config/comfyui/unsloth_wan/ /opt/comfyui-bundled-nodes/unsloth_wan/
 
 WORKDIR /opt/ComfyUI

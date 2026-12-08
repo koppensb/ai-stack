@@ -130,7 +130,7 @@ after changing this value.
    the new image lock is written. These checks also run with `--no-start`.
 7. Downloads every chat preset from `config/llama-cpp/models.ini`, including MTP
    heads and automatically selected vision projectors, into `data/llama-cpp`.
-8. Downloads the shared Qwen-Image-2.1 Q4_K_M model, Qwen3-VL BF16 text/vision
+8. Downloads the shared Unsloth Qwen-Image-2.1 FP8 model, Qwen3-VL FP8 text/vision
    encoder and Qwen Image 2.1 VAE into `data/comfyui/models`. When selected, the
    installer also downloads the Wan video weights, tokenizer and pipeline configuration.
 9. Recreates services, waits for readiness, checks ComfyUI GPU access and the selected

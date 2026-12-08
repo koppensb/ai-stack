@@ -33,15 +33,15 @@ class ImageAsset:
 
 
 # Immutable Hub revisions and the size and SHA-256 from each Git LFS pointer.
+QWEN_REPOSITORY = ('https://huggingface.co/unsloth/Qwen-Image-2.1-FP8/resolve/'
+                   'db2bfe9028a3c1f486833be12f3a928e5f4a1286/')
+QWEN_MODEL = 'Qwen-Image-2.1-FP8.safetensors'
+QWEN_ENCODER = 'Qwen-Image-2.1-text_encoder-FP8.safetensors'
 IMAGE_ASSETS = (
-    ImageAsset('unet/qwen-image-2.1-Q4_K_M.gguf',
-               'https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/'
-               '555910acb97a01200a9790ceb81fd54c0a29e5cb/qwen-image-2.1-Q4_K_M.gguf',
-               4199565024, '631d532e7ca71e8d90a87c71d3699761a812039d22e3370e87498d87754660fe'),
-    ImageAsset('text_encoders/qwen3vl_8b_bf16.safetensors',
-               'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/'
-               '444f11597eae3895985f23d846e5fda6a68c4b9d/text_encoders/qwen3vl_8b_bf16.safetensors',
-               17534334616, '68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9'),
+    ImageAsset('diffusion_models/' + QWEN_MODEL, QWEN_REPOSITORY + QWEN_MODEL,
+               7122877560, '70e151cfbedd37de7f4a11bda8f58180965c85f4960584c3d10acff599fcd205'),
+    ImageAsset('text_encoders/' + QWEN_ENCODER, QWEN_REPOSITORY + QWEN_ENCODER,
+               9394530592, '0a1e217ea5a327c77cf4c58ee2ec4b15dabdd55cc4ffa6d999085865e70db3df'),
     ImageAsset('vae/qwen_image_2.1_vae_bf16.safetensors',
                'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/'
                '8150226f50722886a275fa08e7b1fdf961732502/vae/qwen_image_2.1_vae_bf16.safetensors',
@@ -221,8 +221,8 @@ def main():
     config = json.loads(subprocess.check_output(command + ['config', '--format', 'json'], env=env))
     image_env = config['services']['openwebui']['environment']
     assets = comfy_assets(image_env.get('WAN_VIDEO', 'off'))
-    expected = {'IMAGE_GENERATION_MODEL': 'qwen-image-2.1-Q4_K_M.gguf',
-                'IMAGE_EDIT_MODEL': 'qwen-image-2.1-Q4_K_M.gguf'}
+    expected = {'IMAGE_GENERATION_MODEL': QWEN_MODEL,
+                'IMAGE_EDIT_MODEL': QWEN_MODEL}
     for key, value in expected.items():
         if image_env.get(key) != value:
             raise ValueError(f'{key} does not match the bundled Qwen workflows; update .env and the download manifest together.')

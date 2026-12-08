@@ -4,7 +4,7 @@
   "nodes": [
     {
       "id": 1,
-      "type": "UnetLoaderGGUF",
+      "type": "UnslothQwenImage21FP8Loader",
       "pos": [
         0,
         0
@@ -28,10 +28,10 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "UnetLoaderGGUF"
+        "Node name for S&R": "UnslothQwenImage21FP8Loader"
       },
       "widgets_values": [
-        "qwen-image-2.1-Q4_K_M.gguf"
+        "Qwen-Image-2.1-FP8.safetensors"
       ]
     },
     {
@@ -63,7 +63,7 @@
         "Node name for S&R": "CLIPLoader"
       },
       "widgets_values": [
-        "qwen3vl_8b_bf16.safetensors",
+        "Qwen-Image-2.1-text_encoder-FP8.safetensors",
         "qwen_image",
         "default"
       ]
