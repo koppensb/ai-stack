@@ -509,7 +509,14 @@ No standalone regression-test scripts are kept in the repository. Compose
 validation checks resolved service configuration; it does not prove live API
 compatibility or inference correctness. The installer performs live
 readiness, GPU visibility, workflow-schema and Prometheus checks on the host.
-The GPU bootstrap adds a small compute test; these checks do not perform model inference. Validate one chat completion, one image
+Before downloading models, the installer prints the visible ComfyUI GPU name,
+architecture, PyTorch version and HIP version. It multiplies two 32-by-32
+matrices of ones on each visible GPU, synchronizes that device, then copies the
+result to the CPU and checks that every entry equals 32. If the kernel launch
+or synchronization reports `hipErrorNoBinaryForGpu`, check the printed GPU
+target against the deployed `COMFYUI_ROCM_PYTORCH_IMAGE` and confirm
+`COMFYUI_HIP_VISIBLE_DEVICES` selects the intended device.
+Validate one chat completion, one image
 generation and one reference-image edit on the actual GPU after installation.
 Before each install or update, the installer resolves any locally built llama.cpp revision,
 latest stable ComfyUI release and GGUF node revision to commits. It builds with

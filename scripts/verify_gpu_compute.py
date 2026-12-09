@@ -9,10 +9,16 @@ if not torch.version.hip or not torch.cuda.is_available():
 # A small allocation and real kernel launch detect more than device enumeration.
 for index in range(torch.cuda.device_count()):
     device = f"cuda:{index}"
+    properties = torch.cuda.get_device_properties(index)
+    arch = getattr(properties, "gcnArchName", "unknown GPU target")
+    print(f"Testing {device}: {properties.name} ({arch}), "
+          f"PyTorch {torch.__version__}, HIP {torch.version.hip}", flush=True)
     x = torch.ones((32, 32), device=device)
     result = x @ x
     torch.cuda.synchronize(index)
-    if not torch.all(result == 32).item():
+    # Verify every product on the host. A GPU comparison or reduction here
+    # would test additional kernels after the matrix multiplication succeeded.
+    if not torch.all(result.cpu() == 32).item():
         raise SystemExit(f"GPU computation failed on {device}")
     print(f"GPU compute OK: {torch.cuda.get_device_name(index)} (HIP {torch.version.hip})")
     del x, result

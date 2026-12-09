@@ -57,9 +57,9 @@ while [ "$attempt" -lt 30 ]; do
        [ "$(basename "$(readlink -f "$gpu/driver")")" = amdgpu ] &&
        grep -q '[^[:space:]]' "$gpu/pp_od_clk_voltage" 2>/dev/null; then
         printf '%s\n' 'manual' > "$gpu/power_dpm_force_performance_level"
-        printf '%s\n' 'vo -80' > "$gpu/pp_od_clk_voltage"
+        printf '%s\n' 'vo -75' > "$gpu/pp_od_clk_voltage"
         printf '%s\n' 'c' > "$gpu/pp_od_clk_voltage"
-        echo "Applied a voltage offset of -80 mV to $gpu."
+        echo "Applied a voltage offset of -75 mV to $gpu."
         cat "$gpu/pp_od_clk_voltage"
         exit 0
     fi
@@ -74,7 +74,7 @@ chmod 755 /usr/local/sbin/gpu-undervolt
 
 cat > /etc/systemd/system/gpu-undervolt.service <<'UNIT'
 [Unit]
-Description=Set GPU voltage offset to -80 mV
+Description=Set GPU voltage offset to -75 mV
 After=systemd-modules-load.service
 
 [Service]
@@ -99,7 +99,7 @@ fi
 systemctl enable gpu-undervolt.service
 
 echo
-echo 'Done: -80 mV applied and configured to be applied at every system startup.'
+echo 'Done: -75 mV applied and configured to be applied at every system startup.'
 echo 'The existing kernel parameter remains unchanged.'
 echo 'Logs: journalctl -u gpu-undervolt.service -b --no-pager'
 echo 'Disable automatic startup: sudo systemctl disable gpu-undervolt.service'
