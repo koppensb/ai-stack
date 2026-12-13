@@ -562,11 +562,16 @@ starting the next chat model load while ComfyUI still holds the previous job's
 GPU allocations. The same handoff runs after image edits and failed executions;
 image outputs and the original success/error status are preserved. Cleanup
 failures are logged without terminating the worker or discarding the image.
-Each image job must reload its models, including consecutive queued images.
+With the default single active workflow, each image job reloads its models,
+including consecutive queued images. If concurrent workflows are explicitly
+enabled, the async worker defers shared cleanup until the last active workflow
+finishes. Earlier completions can then arrive while another workflow still uses
+the GPU.
 
 This is a guarded build-time patch of the ComfyUI worker in
-`comfyui_rocm.dockerfile`. An incompatible worker layout stops the build instead
-of silently omitting the handoff. It uses ComfyUI's own unload, executor reset,
+`comfyui_rocm.dockerfile`. It supports the serial `prompt_worker` and the
+asynchronous `prompt_worker_loop` introduced in ComfyUI 0.48. An incompatible
+completion call stops the build. The patch uses ComfyUI's own unload, executor reset,
 garbage collection and synchronized allocator cleanup operations.
 
 The coordinator remains a fallback for external/unpatched ComfyUI instances.

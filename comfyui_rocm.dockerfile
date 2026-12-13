@@ -72,63 +72,77 @@ import ast
 import textwrap
 from pathlib import Path
 
+def completion_site(tree):
+    """Recognize the serial worker and the async loop introduced in ComfyUI 0.48."""
+    workers = {node.name: node for node in tree.body
+               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name in ("prompt_worker", "prompt_worker_loop")}
+    if "prompt_worker" not in workers:
+        raise SystemExit("Unsupported ComfyUI worker: prompt_worker was not found")
+    sites = [(worker, node) for worker in workers.values() for node in ast.walk(worker)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+             and node.func.attr == "task_done" and isinstance(node.func.value, ast.Name)
+             and node.func.value.id == "q"]
+    if len(sites) != 1:
+        raise SystemExit(f"Unsupported ComfyUI worker: expected one q.task_done call, found {len(sites)}")
+    worker, call = sites[0]
+    async_loop = worker.name == "prompt_worker_loop"
+    if async_loop:
+        handlers = [node for node in worker.body
+                    if isinstance(node, ast.AsyncFunctionDef) and node.name == "run_prompt"]
+        if (not isinstance(worker, ast.AsyncFunctionDef) or len(handlers) != 1
+                or call not in ast.walk(handlers[0])
+                or "e" not in [arg.arg for arg in worker.args.args]):
+            raise SystemExit("Unsupported ComfyUI worker: expected run_prompt inside prompt_worker_loop")
+    owner = "run" if async_loop else "e"
+    fields = {node.attr for node in ast.walk(call) if isinstance(node, ast.Attribute)
+              and isinstance(node.value, ast.Name) and node.value.id == owner}
+    if not {"history_result", "success", "status_messages"} <= fields:
+        raise SystemExit(f"Unsupported ComfyUI worker: expected completion results on {owner}")
+    if not any(isinstance(node, ast.Expr) and node.value is call for node in ast.walk(worker)):
+        raise SystemExit("Unsupported ComfyUI worker: expected standalone q.task_done")
+    return call.lineno - 1, async_loop
+
+
 path = Path("main.py")
 source = path.read_text()
-tree = ast.parse(source)
-worker = next((node for node in tree.body
-               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-               and node.name == "prompt_worker"), None)
-if worker is None:
-    raise SystemExit("Unsupported ComfyUI worker: prompt_worker was not found")
-calls = [node for node in ast.walk(worker)
-         if isinstance(node, ast.Call)
-         and isinstance(node.func, ast.Attribute)
-         and isinstance(node.func.value, ast.Name)
-         and node.func.value.id == "q"
-         and node.func.attr == "task_done"]
-if len(calls) != 1:
-    raise SystemExit("Unsupported ComfyUI worker: expected one prompt_queue task_done call")
-anchor_line = calls[0].lineno - 1
-indent = source.splitlines()[anchor_line][:len(source.splitlines()[anchor_line]) - len(source.splitlines()[anchor_line].lstrip())]
-# Preserve execution results around e.reset(): clients still need the original
-# history and success status after model/allocator cleanup completes.
-cleanup = '''            # AI_STACK_VRAM_HANDOFF: the queue stays busy until release finishes.
-            handoff_started = time.perf_counter()
-            handoff_history = e.history_result
-            handoff_success = e.success
-            handoff_messages = e.status_messages
-            try:
-                comfy.model_management.unload_all_models()
-                e.reset()
-                gc.collect()
-                comfy.model_management.soft_empty_cache(force=True)
-                logging.info("AI stack: ComfyUI VRAM released before completion (%.2fs)",
-                             time.perf_counter() - handoff_started)
-            except Exception:
-                # Keep the image/history and worker alive; the coordinator retries.
-                logging.exception("AI stack: ComfyUI VRAM handoff failed; coordinator cleanup required")
-            finally:
-                e.history_result = handoff_history
-                e.success = handoff_success
-                e.status_messages = handoff_messages
-'''
-cleanup = textwrap.dedent(cleanup)
-cleanup = "\n".join(indent + line if line else "" for line in cleanup.rstrip("\n").splitlines()) + "\n"
+anchor, async_loop = completion_site(ast.parse(source))
 lines = source.splitlines(keepends=True)
-lines.insert(anchor_line, cleanup)
+indent = lines[anchor][:len(lines[anchor]) - len(lines[anchor].lstrip())]
+cleanup = """\
+handoff_started = time.perf_counter()
+try:
+    comfy.model_management.unload_all_models()
+    e.reset()
+    gc.collect()
+    comfy.model_management.soft_empty_cache(force=True)
+    logging.info("AI stack: ComfyUI VRAM released before completion (%.2fs)",
+                 time.perf_counter() - handoff_started)
+except Exception:
+    logging.exception("AI stack: ComfyUI VRAM handoff failed; coordinator cleanup required")
+"""
+if async_loop:
+    # execute_async removes the completed run before returning its separate results.
+    # Resetting shared caches while another run is suspended would break that job.
+    cleanup = "if not e.runs:\n" + textwrap.indent(cleanup, "    ")
+else:
+    # The serial executor owns the results itself and reset() can clear them.
+    cleanup = """\
+handoff_history = e.history_result
+handoff_success = e.success
+handoff_messages = e.status_messages
+""" + cleanup + """\
+finally:
+    e.history_result = handoff_history
+    e.success = handoff_success
+    e.status_messages = handoff_messages
+"""
+marker = "# AI_STACK_VRAM_HANDOFF"
+block = textwrap.indent(marker + "\n" + cleanup, indent)
+lines.insert(anchor, block)
 patched = "".join(lines)
-# Check both syntax and placement before changing the downloaded source.
-patched_tree = ast.parse(patched)
-patched_worker = next(node for node in patched_tree.body
-                      if isinstance(node, ast.FunctionDef) and node.name == "prompt_worker")
-marker_lines = [i for i, line in enumerate(patched.splitlines(), 1)
-                if "AI_STACK_VRAM_HANDOFF" in line]
-patched_calls = [node for node in ast.walk(patched_worker)
-                 if isinstance(node, ast.Call)
-                 and isinstance(node.func, ast.Attribute)
-                 and isinstance(node.func.value, ast.Name)
-                 and node.func.value.id == "q" and node.func.attr == "task_done"]
-if len(marker_lines) != 1 or len(patched_calls) != 1 or marker_lines[0] >= patched_calls[0].lineno:
+# Verify a single insertion immediately before the same completion statement.
+if patched.count(marker) != 1 or completion_site(ast.parse(patched)) != (anchor + block.count("\n"), async_loop):
     raise SystemExit("VRAM handoff patch verification failed")
 path.write_text(patched)
 PY_HANDOFF
