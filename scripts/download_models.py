@@ -117,7 +117,7 @@ def download_image_asset(directory, asset):
             continue
         if result.returncode:
             raise SystemExit(f'Download failed for {asset.path} (curl exit {result.returncode}). '
-                             'Rerun the installer to resume any saved .part file.')
+                             'Rerun the same command to resume any saved .part file.')
         if asset.matches(partial):
             partial.replace(target)
             return

@@ -407,6 +407,39 @@ If curl reports an HTTP/2 framing or stream error (16 or 92), the downloader
 retries the affected file over HTTP/1.1 from its saved byte offset. If the
 transfer still fails, keep the `.part` file and rerun the installer.
 
+## Optional BF16 N-gram table for Qwen4
+
+Run this helper manually from the source checkout on the GPU host. It targets
+`/opt/ai-stack` by default. The installer and boot service never run it.
+Big must use `unsloth/Qwen4-35B-A3B-GGUF` and a llama.cpp build with `--ple`.
+
+```bash
+sudo python3 scripts/enable_qwen4_bf16.py --plan
+sudo python3 scripts/enable_qwen4_bf16.py
+```
+
+The plan only checks the preset. The second command downloads the
+[BF16 table](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/blob/main/engram/README.md)
+to `data/llama-cpp/engram/` (40.96 GB additional disk space). Rerun to resume
+a partial download or reuse a verified file. After checking size and SHA-256,
+the helper backs up the main `models.ini` beside the original and adds `ple`
+and `override-tensor = per_layer_token_embd=CPU` to `[Big]` if missing.
+Conflicting settings stop the operation. Allow for the larger table in system RAM.
+
+To apply the change, recreate only the main router when ready. This interrupts
+active requests on that router.
+
+```bash
+cd /opt/ai-stack
+sudo docker compose --project-name ai-stack --env-file .env \
+  -f docker-compose.yml -f compose.image-lock.json \
+  up -d --no-deps --force-recreate --no-build --pull never llama-cpp
+```
+
+Restore the printed backup and recreate the router to undo the change.
+The installer treats the edited preset as a local customization. After an
+upgrade with `--update-files`, rerun the helper to reapply it.
+
 ## Optional local video generation
 
 Choose **on** at the Wan video prompt, or enable it when updating an existing host:
