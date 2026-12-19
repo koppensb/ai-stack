@@ -194,12 +194,26 @@ finish between polls can be missed; retain the native counters for accounting.
 Only the main router is included, not `llama-cpp-small`. Polling and scrape/render
 timing introduce a few seconds of delay, so this is not instantaneous telemetry.
 
-To deploy this change without rebuilding inference images, copy the updated
+To deploy live generation tracking without rebuilding inference images, copy the updated
 coordinator Python file and dashboard JSON to their matching paths under
 `/opt/ai-stack/config`, then run `sudo docker compose restart
 llama-metrics-discovery` from `/opt/ai-stack`. Grafana rereads the provisioned JSON
 within 30 seconds; reload the browser dashboard and select the 2-second refresh
 if its URL still overrides the interval. No image-lock change is needed.
+
+Under **Performance**, the two **Big · MTP Mean Length** panels use the same
+definition as llama.cpp's `mean len` log entry. Each verification step yields one
+base token plus any accepted draft tokens. The panels divide the rate of
+`llamacpp:spec_decode_num_accepted_tokens_total` by the rate of
+`llamacpp:spec_decode_num_drafts_total` and add one. This weights requests by
+their verification steps and includes only `llama_model_id="Big"` on the main router.
+
+The stat covers the last minute. The chart uses `$__rate_interval` with a
+15-second minimum step, giving a window of at least one minute that grows when
+you zoom out. llama.cpp updates these counters when requests finish. If no
+verification steps were reported in the window or the build lacks either counter,
+the panels show no data. With both counters available, deploying only the updated
+dashboard JSON is sufficient. Grafana picks it up within 30 seconds without a restart.
 
 On an existing deployment, `--update-files` moves the retired dashboard file
 to the installer backup outside the provider directory. Grafana deletes the

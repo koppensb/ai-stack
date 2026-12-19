@@ -804,12 +804,182 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Mean tokens per multi-token prediction (MTP) verification step for Big. llama.cpp reports one base token plus the accepted draft tokens per step. Counters update when requests finish. The last minute must include at least one reported verification step.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "suffix:tokens",
+          "decimals": 2,
+          "min": 1,
+          "noValue": "No data"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 0,
+        "y": 22
+      },
+      "id": 127,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.4.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "1 + rate(llamacpp:spec_decode_num_accepted_tokens_total{job=\"llama-cpp\",llama_model_id=\"Big\"}[1m]) / (rate(llamacpp:spec_decode_num_drafts_total{job=\"llama-cpp\",llama_model_id=\"Big\"}[1m]) > 0)",
+          "legendFormat": "Big mean length",
+          "range": false,
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "title": "Big · MTP Mean Length (1 min)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Mean tokens per multi-token prediction (MTP) verification step for Big. llama.cpp reports one base token plus the accepted draft tokens per step. Counters update when requests finish. Grafana uses a rolling window of at least one minute. Gaps indicate missing counters or no reported verification steps.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Tokens per verification",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "suffix:tokens",
+          "decimals": 2,
+          "min": 1
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 18,
+        "x": 6,
+        "y": 22
+      },
+      "id": 128,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": false
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "12.4.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "1 + rate(llamacpp:spec_decode_num_accepted_tokens_total{job=\"llama-cpp\",llama_model_id=\"Big\"}[$__rate_interval]) / (rate(llamacpp:spec_decode_num_drafts_total{job=\"llama-cpp\",llama_model_id=\"Big\"}[$__rate_interval]) > 0)",
+          "legendFormat": "Big mean length",
+          "range": true,
+          "refId": "A",
+          "interval": "15s",
+          "instant": false
+        }
+      ],
+      "title": "Big · MTP Mean Length Over Time",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 29
       },
       "id": 109,
       "panels": [],
@@ -878,7 +1048,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 23
+        "y": 30
       },
       "id": 110,
       "options": {
@@ -985,7 +1155,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 23
+        "y": 30
       },
       "id": 111,
       "options": {
@@ -1092,7 +1262,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 23
+        "y": 30
       },
       "id": 112,
       "options": {
@@ -1135,7 +1305,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 31
+        "y": 38
       },
       "id": 113,
       "panels": [],
@@ -1204,7 +1374,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 32
+        "y": 39
       },
       "id": 114,
       "options": {
@@ -1304,7 +1474,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 32
+        "y": 39
       },
       "id": 115,
       "options": {
@@ -1404,7 +1574,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 32
+        "y": 39
       },
       "id": 116,
       "options": {
@@ -1504,7 +1674,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 32
+        "y": 39
       },
       "id": 117,
       "options": {
@@ -1547,7 +1717,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 40
+        "y": 47
       },
       "id": 118,
       "panels": [],
@@ -1617,7 +1787,7 @@
         "h": 4,
         "w": 5,
         "x": 0,
-        "y": 41
+        "y": 48
       },
       "id": 119,
       "options": {
@@ -1713,7 +1883,7 @@
         "h": 4,
         "w": 5,
         "x": 5,
-        "y": 41
+        "y": 48
       },
       "id": 120,
       "options": {
@@ -1809,7 +1979,7 @@
         "h": 4,
         "w": 5,
         "x": 10,
-        "y": 41
+        "y": 48
       },
       "id": 121,
       "options": {
@@ -1905,7 +2075,7 @@
         "h": 4,
         "w": 5,
         "x": 15,
-        "y": 41
+        "y": 48
       },
       "id": 122,
       "options": {
@@ -2001,7 +2171,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 41
+        "y": 48
       },
       "id": 123,
       "options": {
@@ -2077,6 +2247,6 @@
   "timezone": "browser",
   "title": "llama.cpp Monitoring",
   "uid": "llamacpp-monitoring",
-  "version": 4,
+  "version": 5,
   "weekStart": ""
 }
