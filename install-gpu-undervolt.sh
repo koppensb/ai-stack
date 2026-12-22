@@ -17,7 +17,7 @@ usage() {
     cat <<'HELP'
 Usage: sudo bash install-gpu-undervolt.sh [options]
   --gpus all|PCI_ADDRESS   All R9700 devices (default) or one 0000:03:00.0
-  --memory-clock MHz       Maximum memory controller clock (default 1350)
+  --memory-clock MHz       Maximum memory controller clock (default: unchanged)
   --undervolt-offset mV    Non-positive core voltage offset (default -75)
   --tdp W                  Board power cap (default and maximum 300)
   --fan-curve C:PWM,...    One hotspot temperature and PWM percent per point
@@ -83,7 +83,7 @@ read_config() {
 validate_settings() {
     [[ $offset =~ ^(0|-[1-9][0-9]{0,2})$ ]] || fail "Expected an integer offset from -999 to 0 mV."
     [[ $device_id == "$r9700" ]] || return 0
-    [[ $memory =~ ^[1-9][0-9]{0,3}$ ]] || fail "Expected a positive memory clock in MHz (up to four digits)."
+    [[ -z $memory || $memory =~ ^[1-9][0-9]{0,3}$ ]] || fail "Expected a positive memory clock in MHz (up to four digits)."
     # The R9700 SMU can reject values above 300 W even when hwmon lists 330 W.
     [[ $watts =~ ^[1-9][0-9]{0,2}$ ]] && (( watts <= 300 )) || fail "Expected a power cap of 1 to 300 W."
     [[ -n $curve ]] || return 0
@@ -134,9 +134,11 @@ check_gpu() {
         caps+=("$hwmon/power1_cap")
         defaults+=("$default")
         [[ $reset == no ]] || return 0
-        grep -q '^OD_MCLK:' "$od" && grep -q '^OD_VDDGFX_OFFSET:' "$od" ||
-            fail "Missing memory clock or voltage offset controls on $address."
-        check_range "$od" MCLK "$memory"
+        if [[ -n $memory ]]; then
+            grep -q '^OD_MCLK:' "$od" || fail "Missing memory clock controls on $address."
+            check_range "$od" MCLK "$memory"
+        fi
+        grep -q '^OD_VDDGFX_OFFSET:' "$od" || fail "Missing voltage offset controls on $address."
         check_range "$od" VDDGFX_OFFSET "$offset"
         minimum=$(<"$hwmon/power1_cap_min")
         maximum=$(<"$hwmon/power1_cap_max")
@@ -178,13 +180,14 @@ apply_gpu() {
     local fan="$gpu/gpu_od/fan_ctrl/fan_curve"
     echo "Applying voltage offset $offset mV to $address."
     write_setting "$level" manual
-    if [[ $device_id == "$r9700" ]]; then
-        echo "Setting maximum MCLK to $memory MHz and board power cap to $watts W."
+    if [[ $device_id == "$r9700" && -n $memory ]]; then
+        echo "Setting maximum MCLK to $memory MHz."
         write_setting "$od" "m 1 $memory"
     fi
     write_setting "$od" "vo $offset"
     write_setting "$od" c
     if [[ $device_id == "$r9700" ]]; then
+        echo "Setting board power cap to $watts W."
         write_setting "${caps[$1]}" "$((watts * 1000000))"
         if [[ -n $curve ]]; then
             for i in "${!points[@]}"; do
@@ -201,7 +204,7 @@ apply_gpu() {
 selection=
 reset=no
 r9700_options=no
-memory=1350
+memory=
 offset=-75
 watts=300
 curve=
@@ -301,13 +304,20 @@ if [[ $device_id == "$r9700" && -z $curve && -f $config ]] && grep -q '^FAN_CURV
     done
 fi
 
+if [[ $device_id == "$r9700" && -z $memory && -f $config ]] && grep -q '^MEMORY_CLOCK_MHZ=.' "$config"; then
+    echo "Removing the saved MCLK override. Any active override may persist until reboot."
+fi
+
 install -d -m 755 /usr/local/sbin /etc/systemd/system
 install -m 755 "${BASH_SOURCE[0]}" "$helper"
 {
     printf 'PCI_ADDRESS=%s\nDEVICE_ID=%s\n' "${addresses[*]}" "$device_id"
     printf 'UNDERVOLT_OFFSET_MV=%s\n' "$offset"
     if [[ $device_id == "$r9700" ]]; then
-        printf 'MEMORY_CLOCK_MHZ=%s\nTDP_W=%s\nFAN_CURVE=%s\n' "$memory" "$watts" "$curve"
+        if [[ -n $memory ]]; then
+            printf 'MEMORY_CLOCK_MHZ=%s\n' "$memory"
+        fi
+        printf 'TDP_W=%s\nFAN_CURVE=%s\n' "$watts" "$curve"
     fi
 } > "$config"
 chmod 644 "$config"

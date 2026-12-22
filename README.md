@@ -304,8 +304,8 @@ sudo bash install-gpu-undervolt.sh
 journalctl -u gpu-undervolt.service -b --no-pager
 ```
 
-The R9700 defaults are a **1350 MHz maximum memory controller clock**, a
-**−75 mV core voltage offset** and a **300 W board power cap**. The script
+The R9700 profile leaves the **memory clock unchanged** by default and applies
+a **−75 mV core voltage offset** and a **300 W board power cap**. The script
 leaves the driver in charge of the fan and does not lock memory or core DPM
 states. It rejects caps above 300 W or above the card's default, even if
 `power1_cap_max` reports a higher limit. Check stability under your workload
@@ -321,7 +321,14 @@ a lower power cap and a smaller voltage reduction, run
 sudo bash install-gpu-undervolt.sh --gpus 0000:03:00.0 --tdp 220 --undervolt-offset -50
 ```
 
-Use `--memory-clock` to change the maximum in MHz. An optional `--fan-curve`
+Use `--memory-clock 1350` only if you want to set the maximum memory controller
+clock to 1350 MHz now and at boot. This can overclock the memory. To remove a
+saved override, including the previous 1350 MHz default, rerun the installer
+without `--memory-clock`. The current clock limit may remain active until reboot.
+For an immediate return to driver defaults, run `--reset` before reinstalling.
+This resets all OverDrive edits on the selected cards.
+
+An optional `--fan-curve`
 takes comma-separated `Celsius:PWM_percent` pairs, one per point shown in
 `/sys/bus/pci/devices/<PCI_ADDRESS>/gpu_od/fan_ctrl/fan_curve`. Omitting the
 option on a rerun restores automatic fan control on previously customized
