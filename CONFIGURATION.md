@@ -39,6 +39,36 @@ changes. The startup wrapper supplies defaults; setup helpers perform explicit
 writes to persistent configuration. Editing a system-prompt constant does not
 reset presets after their initialization marker has been saved.
 
+## Docker networks
+
+Only NGINX publishes host ports. The service names used by NGINX, WebUI and
+Prometheus stay the same across network changes.
+
+| Internal bridge | Services |
+| --- | --- |
+| `frontend-net` | NGINX, Open WebUI |
+| `llama-net` | Main router, NGINX, Open WebUI |
+| `llama-metrics-net` | Main router, Prometheus, llama-metrics-discovery |
+| `llama-small-net` | Small router, Open WebUI |
+| `comfyui-net` | ComfyUI, NGINX, Open WebUI, llama-metrics-discovery |
+| `search-net` | Open WebUI, search-gateway, SearXNG |
+| `monitoring-net` | NGINX, Grafana, Prometheus, llama-metrics-discovery, search-gateway |
+| `browser-net` | Open WebUI, Playwright, web-egress |
+
+The separate `llama-metrics-net` keeps Prometheus off the WebUI network and
+the main router off the general monitoring network. NGINX uses `gateway-net`
+for its published ports. Open WebUI and SearXNG share
+`egress-net`. Each router has its own Internet connection through
+`llama-outbound` or `llama-small-outbound` for both installer and runtime
+downloads. The routers share the writable `/models` cache. The browser proxy
+and terminal services retain their separate `browser-outbound` and
+`terminal-net` bridges.
+
+When upgrading from `public-net` and `backend-net`, update any custom Compose
+overrides and recreate the affected containers with the updated Compose file
+and existing image lock. A restart alone keeps the old network attachments.
+The network change requires no image rebuild or database migration.
+
 ## Install, update, and download helpers
 
 - `install_ai_stack.sh` checks the host, serializes installations with a lock,

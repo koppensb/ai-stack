@@ -42,7 +42,7 @@ RUN git clone --filter=blob:none https://github.com/Comfy-Org/ComfyUI.git \
 
 # The leejet fork supports the qwen_image21 GGUF architecture.
 # Keep bundled nodes outside the bind-mounted custom_nodes directory.
-# Dependencies are installed at build time: backend-net has no Internet access.
+# Install dependencies at build time because ComfyUI has no runtime Internet access.
 ARG COMFYUI_GGUF_REF=main
 RUN git clone --filter=blob:none https://github.com/leejet/ComfyUI-GGUF.git \
         /opt/comfyui-bundled-nodes/ComfyUI-GGUF \

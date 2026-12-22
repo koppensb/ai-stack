@@ -1,19 +1,41 @@
 # Deployment values come from .env; .env.example is the complete template.
 # Fixed service URLs, container paths and security settings stay here.
 # expose documents internal service ports; only nginx ports are host-published.
-# internal networks have no direct Internet route; public-net supplies egress.
+# Internal bridges carry service traffic without providing an Internet route.
 networks:
-  public-net:
+  gateway-net:
+    # Only NGINX publishes host ports.
+    driver: bridge
+  egress-net:
+    # Open WebUI downloads and SearXNG provider requests.
+    driver: bridge
+  # Keep runtime and installer downloads available without connecting the
+  # routers to each other or to other services on a shared outbound bridge.
+  llama-outbound:
+    driver: bridge
+  llama-small-outbound:
     driver: bridge
   terminal-net:
     name: ai-stack-terminals
     # Dedicated network with outbound access for package installation.
     driver: bridge
-  # Separate browser-facing app traffic from model and monitoring backends.
   frontend-net:
     driver: bridge
     internal: true
-  backend-net:
+  llama-net:
+    driver: bridge
+    internal: true
+  # Scrape Big without giving Open WebUI direct access to Prometheus.
+  llama-metrics-net:
+    driver: bridge
+    internal: true
+  llama-small-net:
+    driver: bridge
+    internal: true
+  comfyui-net:
+    driver: bridge
+    internal: true
+  search-net:
     driver: bridge
     internal: true
   monitoring-net:
@@ -50,7 +72,7 @@ services:
     restart: unless-stopped
     runtime: amd
     networks:
-      - backend-net
+      - comfyui-net
     shm_size: ${COMFYUI_SHM_SIZE:?Set COMFYUI_SHM_SIZE in .env (see .env.example)}
     expose:
       - "8188"
@@ -80,9 +102,9 @@ services:
     restart: unless-stopped
     runtime: amd
     networks:
-      - public-net
-      - backend-net
-      - monitoring-net
+      - llama-net
+      - llama-metrics-net
+      - llama-outbound
 
     shm_size: ${LLAMA_CPP_SHM_SIZE:?Set LLAMA_CPP_SHM_SIZE in .env (see .env.example)}
 
@@ -140,8 +162,8 @@ services:
     runtime: amd
     shm_size: ${LLAMA_CPP_SMALL_SHM_SIZE:?Set LLAMA_CPP_SMALL_SHM_SIZE in .env (see .env.example)}
     networks:
-      - public-net
-      - backend-net
+      - llama-small-net
+      - llama-small-outbound
     volumes:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/llama-cpp:/models
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/llama-cpp-small/models.ini:/etc/llama-cpp/models.ini:ro
@@ -236,9 +258,10 @@ services:
     shm_size: ${NGINX_SHM_SIZE:-2g}
     restart: unless-stopped
     networks:
-      - public-net
+      - gateway-net
       - frontend-net
-      - backend-net
+      - llama-net
+      - comfyui-net
       - monitoring-net
     depends_on:
       llama-cpp:
@@ -289,8 +312,8 @@ services:
     container_name: searxng
     restart: unless-stopped
     networks:
-      - public-net
-      - backend-net
+      - egress-net
+      - search-net
     expose:
       - "8080"
     environment:
@@ -320,7 +343,7 @@ services:
       searxng:
         condition: service_healthy
     networks:
-      - backend-net
+      - search-net
       - monitoring-net
     expose:
       - "8080"
@@ -462,10 +485,13 @@ services:
       llama-cpp:
         condition: service_started
     networks:
-      - public-net
+      - egress-net
       - frontend-net
       - terminal-net
-      - backend-net
+      - llama-net
+      - llama-small-net
+      - comfyui-net
+      - search-net
       - browser-net
     expose:
       - "8080"
@@ -573,7 +599,8 @@ services:
         condition: service_started
     networks:
       - monitoring-net
-      - backend-net
+      - llama-metrics-net
+      - comfyui-net
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
@@ -628,6 +655,7 @@ services:
         condition: service_healthy
     networks:
       - monitoring-net
+      - llama-metrics-net
     secrets:
       - llama_cpp_api_key
     volumes:

@@ -17,6 +17,19 @@ The installer generates missing ComfyUI and Grafana secrets. It never prints the
 values. Read them only from the root-protected deployed `.env`; do not paste them
 into shell command lines or logs.
 
+## Model network access
+
+Only NGINX, Open WebUI, Prometheus and llama-metrics-discovery share a
+bridge with the main router. Only Open WebUI shares one with Small. Neither
+router publishes port 8000. NGINX still proxies `/v1/` and the public
+`/health` endpoint to the main router only.
+
+Bridge membership allows connections in both directions. Keep API key
+checks enabled even on internal networks. Each router has a dedicated
+outbound bridge for model downloads. These bridges allow general outbound
+traffic, including reachable LAN destinations, without a Hugging Face
+allowlist. Both routers still have access to the same model files.
+
 ## ComfyUI
 
 Port 8444 stays LAN-accessible and requires HTTPS Basic authentication.

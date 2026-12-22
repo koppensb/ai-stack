@@ -509,6 +509,11 @@ build time. Download failures stop installation. Rerun to reuse completed files
 and resume partial downloads. Changing image models also requires matching
 workflows and an updated image download manifest; a mismatch fails explicitly.
 
+Both running routers can also download models through their own outbound
+bridges. They keep the same writable cache and optional `HF_TOKEN` as the
+installer. Prefetch startup models before enabling the boot service. See
+[Docker networks](CONFIGURATION.md#docker-networks) for the access boundaries.
+
 Review the following settings before deployment:
 
 - Change `config/llama-cpp/models.ini` to select other models or quantizations.
@@ -516,9 +521,9 @@ Review the following settings before deployment:
 - Set `AMD_VISIBLE_DEVICES` and `GPU_INDEX` when the VM exposes multiple GPUs.
 - llama.cpp sizes Big's context at model load. Set `LLAMA_CPP_SMALL_CTX_SIZE`
   in `.env` to choose Small's context in tokens (default 32,768 on CPU and GPU).
-- `COMFYUI_URL` defaults to `http://comfyui:8188`; the included ComfyUI service
-  is already attached to `backend-net`. If it is unavailable, automatic VRAM
-  discovery can fall back to AMD SMI, ROCm SMI, or sysfs.
+- `COMFYUI_URL` defaults to `http://comfyui:8188`. ComfyUI shares `comfyui-net`
+  with the VRAM coordinator. If ComfyUI is unavailable, automatic VRAM discovery
+  can fall back to AMD SMI, ROCm SMI, or sysfs.
 
 ### Concurrent chats in Open WebUI
 
@@ -757,7 +762,7 @@ inside WebUI, then restart WebUI to clear cached saved settings.
 
 ComfyUI defaults to ROCm 10.2.0, Ubuntu 26.04, PyTorch 2.15.0 and Python 3.14,
 with the latest stable ComfyUI release. Its container uses the AMD runtime and is attached
-only to the internal `backend-net`; install dependencies during the image build
+only to the internal `comfyui-net`; install dependencies during the image build
 and place models in the host's persistent model directories. The Dockerfile
 provides a health check against `/system_stats`.
 
@@ -1024,8 +1029,9 @@ remain. Runtime verification requires the deployment host.
 Open WebUI uses the internal endpoint
 `http://search-gateway:8080/search?q=<query>&format=json`. The bundled Python
 gateway schedules requests through SearXNG. SearXNG has outbound internet
-access through `public-net` and shares `backend-net` with Open WebUI. It publishes
-no host port or NGINX route. JSON responses are enabled in
+access through `egress-net` and shares the internal `search-net` with the gateway
+and Open WebUI. SearXNG has no published host port or NGINX route.
+JSON responses are enabled in
 `config/searxng/settings.yml`; the limiter is disabled for this internal service,
 so no Valkey service is needed. Do not expose it publicly with this configuration.
 Configuration and cache persist in `config/searxng/` and `data/searxng/`.
