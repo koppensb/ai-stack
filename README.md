@@ -291,6 +291,53 @@ and [compatibility matrix](https://rocm.docs.amd.com/en/latest/compatibility/com
 For manual non-root host GPU access, add the intended user to `render` and `video`
 and log in again. The installer itself runs as root.
 
+## Optional Radeon AI PRO R9700 tuning
+
+Run this standalone script from the source checkout inside the Ubuntu VM with
+AMDGPU OverDrive already enabled. It leaves kernel parameters unchanged. Check
+the board model and PCI address with `lspci -Dnn` first. The profile targets all
+`amdgpu` devices with ID `1002:7551`. If none match, the script retains the
+previous voltage-only behavior for a single eligible AMD GPU.
+
+```bash
+sudo bash install-gpu-undervolt.sh
+journalctl -u gpu-undervolt.service -b --no-pager
+```
+
+The R9700 defaults are a **1350 MHz maximum memory controller clock**, a
+**−75 mV core voltage offset** and a **300 W board power cap**. The script
+leaves the driver in charge of the fan and does not lock memory or core DPM
+states. It rejects caps above 300 W or above the card's default, even if
+`power1_cap_max` reports a higher limit. Check stability under your workload
+before relying on the profile. A successful driver write does not prove stability.
+
+The script applies settings immediately and enables `gpu-undervolt.service` at
+boot. It saves the selected PCI addresses, device ID and settings in
+`/etc/gpu-undervolt.conf`. Each installer run starts from the defaults and
+replaces the saved selection and settings. For example, to tune one card with
+a lower power cap and a smaller voltage reduction, run
+
+```bash
+sudo bash install-gpu-undervolt.sh --gpus 0000:03:00.0 --tdp 220 --undervolt-offset -50
+```
+
+Use `--memory-clock` to change the maximum in MHz. An optional `--fan-curve`
+takes comma-separated `Celsius:PWM_percent` pairs, one per point shown in
+`/sys/bus/pci/devices/<PCI_ADDRESS>/gpu_od/fan_ctrl/fan_curve`. Omitting the
+option on a rerun restores automatic fan control on previously customized
+cards that remain selected.
+
+Before removing cards from the selection, reset the saved targets. This also
+disables automatic startup and restores driver defaults, including other
+OverDrive edits on those cards. Use `--gpus all` with `--reset` to rediscover
+the targets instead. If a write fails during application, the service tries to
+restore defaults on every card it has already touched. Check the journal for
+reset errors.
+
+```bash
+sudo bash install-gpu-undervolt.sh --reset
+```
+
 ---
 
 # Automated Installation on an Ubuntu VM
