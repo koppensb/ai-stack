@@ -25,7 +25,7 @@ def load_workflows(directory=CONFIG):
         workflow = json.loads((directory / f"{stem}_image.json").read_text())
         mappings = json.loads((directory / f"{stem}_nodes.json").read_text())
         # Fail at startup if an adapter mapping refers to a removed/renamed input.
-        # Full node compatibility is checked separately against /object_info.
+        # Full node compatibility is checked separately against /api/object_info.
         for mapping in mappings:
             for node_id in mapping["node_ids"]:
                 if mapping["key"] not in workflow[node_id]["inputs"]:

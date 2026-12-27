@@ -679,7 +679,7 @@ next check. Each model's unload attempts, including failures, are rate-limited
 by `VRAM_COOLDOWN_SECONDS`. Successful requests appear as `llama_unloads` in
 `/stats`. The existing router autoload reloads a model on its next request.
 
-This is polling, not a load barrier: ComfyUI acknowledges `/free` asynchronously,
+This is polling, not a load barrier: ComfyUI acknowledges `/api/free` asynchronously,
 so simultaneous jobs or loading immediately after image generation can still race.
 The coordinator does not delay either service's requests or guarantee that a model fits.
 A new llama.cpp request can race with the slot check and unload; protecting
@@ -818,7 +818,7 @@ ComfyUI defaults to ROCm 10.2.0, Ubuntu 26.04, PyTorch 2.15.0 and Python 3.14,
 with the latest stable ComfyUI release. Its container uses the AMD runtime and is attached
 only to the internal `comfyui-net`; install dependencies during the image build
 and place models in the host's persistent model directories. The Dockerfile
-provides a health check against `/system_stats`.
+provides a health check against `/api/system_stats`.
 
 The large ROCm base image makes the first build take some time and disk space.
 Before building, the installer resolves the latest stable ComfyUI release and
@@ -869,7 +869,7 @@ sudo python3 /path/to/ai-stack/scripts/lock_images.py --root "$PWD" --prepare-bu
 sudo docker compose -f docker-compose.yml -f compose.install.yml build comfyui
 sudo docker compose up -d --no-deps comfyui
 sudo docker compose logs --tail=100 comfyui
-sudo docker compose exec -T comfyui python3 -c 'import json, urllib.request; nodes = json.load(urllib.request.urlopen("http://localhost:8188/object_info")); assert "UnetLoaderGGUF" in nodes and "CLIPLoader" in nodes and "TextEncodeQwenImage21" in nodes; print("GGUF loaders available")'
+sudo docker compose exec -T comfyui python3 -c 'import json, urllib.request; nodes = json.load(urllib.request.urlopen("http://localhost:8188/api/object_info")); assert "UnetLoaderGGUF" in nodes and "CLIPLoader" in nodes and "TextEncodeQwenImage21" in nodes; print("GGUF loaders available")'
 ```
 
 `COMFYUI_GGUF_REF` defaults to `main`; set it to a commit SHA in `.env` for

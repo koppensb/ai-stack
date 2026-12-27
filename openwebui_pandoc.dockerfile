@@ -48,3 +48,47 @@ with TemporaryDirectory() as temporary:
         raise RuntimeError("Pandoc did not preserve text in the ODT/DOCX round trip")
 print(f"Verified sandboxed ODT/DOCX conversion with Pandoc {pypandoc.get_pandoc_version()}")
 PY_VERIFY
+
+# Open WebUI mixes unprefixed HTTP routes with /api/upload/image and /ws.
+# Keep saved connection roots intact and adapt only the bundled ComfyUI server.
+RUN python - <<'PY_COMFY_API'
+from pathlib import Path
+import re
+
+backend = Path("/app/backend/open_webui")
+adapter = backend / "utils/images/comfyui.py"
+helper = '''
+
+def _ai_stack_comfy_api(url):
+    if url in ("http://comfyui:8188", "http://comfyui:8188/"):
+        return "http://comfyui:8188/api"
+    return url
+'''
+
+for path in (adapter, backend / "routers/images.py", backend / "routers/videos.py"):
+    if path != adapter and not path.exists():
+        continue
+    source = path.read_text()
+    seen = set()
+    routes = {"object_info", "system_stats"}
+    if path == adapter:
+        routes.update({"prompt", "history", "view", "upload"})
+
+    def prefix(match):
+        base, api, route = match.groups()
+        seen.add(route)
+        if api or route not in routes or base.startswith("_ai_stack_comfy_api("):
+            return match.group()
+        return "{_ai_stack_comfy_api(" + base + ")}/" + route
+
+    # Recognize both upstream URL forms, including builds already using /api.
+    patched = re.sub(r"""(?<=f['"])\{([^{}\n]+)\}(/api)?/(\w+)(?=[/?'"])""", prefix, source)
+    if path == adapter:
+        for route in ("prompt", "history", "view"):
+            if route not in seen:
+                raise SystemExit(f"Unsupported Open WebUI ComfyUI adapter: check the /{route} URL in {path}")
+    if patched != source:
+        patched += helper
+        compile(patched, str(path), "exec")
+        path.write_text(patched)
+PY_COMFY_API

@@ -30,7 +30,7 @@ def env_bool(name: str, default: bool) -> bool:
 # values use MiB; delays/timeouts use seconds; percentages use the 0..100 scale.
 # Discovery queries the main router only. Small has a separate router.
 LLAMA_BASE_URL = os.environ.get("LLAMA_BASE_URL", "http://llama-cpp:8000").rstrip("/")
-COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://comfyui:8188").rstrip("/")
+COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://comfyui:8188").rstrip("/").removesuffix("/api")
 LLAMA_API_KEY_FILE = os.environ.get("LLAMA_API_KEY_FILE", "/run/secrets/llama_cpp_api_key")
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "9091"))
 GPU_INDEX = int(os.environ.get("GPU_INDEX", "0"))
@@ -128,17 +128,17 @@ class VramProbe:
         raise RuntimeError("; ".join(errors))
 
     def _comfyui(self) -> Memory:
-        status, payload = http_json("GET", COMFYUI_URL + "/system_stats")
+        status, payload = http_json("GET", COMFYUI_URL + "/api/system_stats")
         if status != 200 or not isinstance(payload, dict):
             raise RuntimeError("HTTP {}".format(status))
         devices = payload.get("devices", [])
         if not isinstance(devices, list) or not devices:
-            raise ValueError("no devices in /system_stats")
+            raise ValueError("no devices in /api/system_stats")
         device = next((item for item in devices if isinstance(item, dict) and item.get("index") == GPU_INDEX), None)
         if device is None and GPU_INDEX < len(devices):
             device = devices[GPU_INDEX]
         if not isinstance(device, dict):
-            raise ValueError("GPU {} not found in /system_stats".format(GPU_INDEX))
+            raise ValueError("GPU {} not found in /api/system_stats".format(GPU_INDEX))
         total_bytes = float(device["vram_total"])
         # ComfyUI includes unused PyTorch reservations in vram_free.
         # Those bytes are not yet available to another process.
@@ -417,11 +417,11 @@ class ControlPlane:
             and (VRAM_THRESHOLD_PCT is None or memory.used_pct <= VRAM_THRESHOLD_PCT - HYSTERESIS_PCT)
         )
 
-    # /free sets worker flags asynchronously: HTTP success confirms acceptance,
+    # /api/free sets worker flags asynchronously: HTTP success confirms acceptance,
     # not that another process can already allocate the released VRAM.
     def free_comfyui(self, aggressive: bool) -> bool:
         try:
-            status, _ = http_json("POST", COMFYUI_URL + "/free",
+            status, _ = http_json("POST", COMFYUI_URL + "/api/free",
                                   {"unload_models": aggressive, "free_memory": True})
             if not 200 <= status < 300:
                 raise RuntimeError("HTTP {}".format(status))
@@ -431,15 +431,15 @@ class ControlPlane:
         except Exception as error:
             self.stats["api_errors"] += 1
             self.last_action = time.monotonic()
-            self.set_error(RuntimeError("ComfyUI /free failed: {}".format(error)))
+            self.set_error(RuntimeError("ComfyUI /api/free failed: {}".format(error)))
             return False
 
     def comfyui_idle(self) -> bool:
-        status, queue = http_json("GET", COMFYUI_URL + "/queue")
+        status, queue = http_json("GET", COMFYUI_URL + "/api/queue")
         if (status != 200 or not isinstance(queue, dict)
                 or not isinstance(queue.get("queue_running"), list)
                 or not isinstance(queue.get("queue_pending"), list)):
-            raise RuntimeError("ComfyUI /queue unavailable or invalid (HTTP {})".format(status))
+            raise RuntimeError("ComfyUI /api/queue unavailable or invalid (HTTP {})".format(status))
         jobs = queue["queue_running"] + queue["queue_pending"]
         # ComfyUI queue tuples carry the API graph at index 2. Inspect node types
         # only; prompts and image filenames must never enter monitoring logs.
@@ -481,7 +481,7 @@ class ControlPlane:
         idle_due = (COMFYUI_IDLE_UNLOAD_SECONDS > 0 and not self.comfy_idle_released
                     and now - self.comfy_idle_since >= COMFYUI_IDLE_UNLOAD_SECONDS)
         if (idle_due or (loading and AGGRESSIVE_FREE)) and now - self.last_full_release >= COOLDOWN_SECONDS:
-            # Track failures too, so an unavailable /free endpoint is not hammered.
+            # Track failures too, so an unavailable /api/free endpoint is not hammered.
             self.last_full_release = now
             if self.free_comfyui(True):
                 self.last_action, self.last_soft = now, 0.0

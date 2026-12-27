@@ -14,6 +14,7 @@ running deployment's saved settings.
 | `llama_cpp_rocm.dockerfile` | ROCm, Vulkan and native CPU builds of the llama.cpp server/downloader | Rebuild the affected image and recreate its service |
 | `compose.llama-images.yml` | Image or build selection for each llama.cpp router | Rerun the installer to prepare the selected images, refresh their locks and recreate the routers |
 | `comfyui_rocm.dockerfile` | Latest stable ComfyUI, Unsloth FP8 loader, GGUF nodes and completion-time VRAM cleanup patch | Rebuild image and recreate ComfyUI |
+| `openwebui_pandoc.dockerfile` | Pandoc and ComfyUI HTTP route compatibility for Open WebUI | Rebuild image and recreate Open WebUI |
 | `playwright.dockerfile`, `config/playwright/` | Remote Chromium server, launch policy, seccomp profile and sandbox health check | Derive build inputs, rebuild and recreate browser |
 | `config/web-egress/proxy.py` | Public-only HTTP/HTTPS proxy for browser traffic | Recreate proxy |
 | `config/llama-cpp/models.ini` | Main router model IDs, downloads, loading options and Qwen4-35B-A3B sampling defaults | Recreate the router after changing defaults; prefetch assets when changing models |
@@ -114,7 +115,7 @@ The network change requires no image rebuild or database migration.
   updates credentials and restricts the managed connection to the explicit terminal
   group, retaining unrelated connections, other options and an intentional disable.
 - `config/openwebui/verify_qwen_workflows.py` compares API graph inputs and links
-  with ComfyUI's `/object_info`. It checks model availability but does not run
+  with ComfyUI's `/api/object_info`. It checks model availability but does not run
   generation or prove that weights fit into GPU memory.
 
 
@@ -149,6 +150,21 @@ marking the migration complete.
 
 JSON does not support comments. Keep executable graphs and mapping arrays valid
 JSON; use this guide and the existing editor Note nodes for explanations.
+
+### ComfyUI API paths
+
+Keep the managed image and Wan connection URLs at `http://comfyui:8188`.
+The Open WebUI image build adds `/api` to unprefixed ComfyUI HTTP requests
+for this server, including `/api/prompt`, `/api/history` and `/api/view`.
+WebSockets still use `/ws` and uploads already using `/api/upload/image`
+keep their path. The build stops if it cannot identify the adapter's prompt,
+history or view URLs. Review the upstream adapter before updating the patch.
+
+The coordinator calls `/api/queue`, `/api/free` and `/api/system_stats`.
+The ComfyUI health check also uses `/api/system_stats`. For an installer-managed
+upgrade, run `sudo bash install_ai_stack.sh --update-files` from the updated
+source tree to rebuild both images, refresh the image lock and recreate the
+services with the updated helpers. No URL migration or `.env` change is required.
 
 ### Open WebUI API graphs
 
@@ -264,7 +280,7 @@ llama.cpp demand. Queue/API failures are treated as unknown, not idle. Cooldowns
 limit repeated attempts, including failed requests. These checks are polling:
 a new request can arrive between the idle check and unload operation.
 
-ComfyUI's `/free` acknowledges a request before the worker performs cleanup. The
+ComfyUI's `/api/free` acknowledges a request before the worker performs cleanup. The
 bundled Dockerfile additionally patches the worker to release memory before
 publishing completion, preserving history and status. That patch is guarded and
 fails the build if the upstream anchor changes. Neither mechanism guarantees that

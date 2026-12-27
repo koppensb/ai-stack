@@ -65,7 +65,7 @@ COPY config/comfyui/unsloth_wan/ /opt/comfyui-bundled-nodes/unsloth_wan/
 WORKDIR /opt/ComfyUI
 
 # Open WebUI resumes chat after the worker publishes completion. Release GPU
-# allocations synchronously before that boundary, not via asynchronous /free.
+# allocations synchronously before that boundary, not via asynchronous /api/free.
 # Keep this build-time patch guarded: an upstream worker change needs review.
 RUN python3 - <<'PY_HANDOFF'
 import ast
@@ -156,7 +156,7 @@ VOLUME ["/opt/ComfyUI/input", "/opt/ComfyUI/output", "/opt/ComfyUI/user", "/opt/
 EXPOSE 8188
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=10 \
-    CMD curl -fsS http://127.0.0.1:8188/system_stats >/dev/null || exit 1
+    CMD curl -fsS http://127.0.0.1:8188/api/system_stats >/dev/null || exit 1
 
 ENTRYPOINT ["python3", "main.py"]
 CMD ["--listen", "0.0.0.0", "--port", "8188"]

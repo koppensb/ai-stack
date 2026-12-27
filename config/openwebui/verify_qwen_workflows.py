@@ -80,8 +80,8 @@ def verify(workflows, info):
 
 
 def main():
-    url = os.environ.get('COMFYUI_BASE_URL', 'http://comfyui:8188').rstrip('/')
-    with urlopen(url + '/object_info', timeout=30) as response:
+    url = os.environ.get('COMFYUI_BASE_URL', 'http://comfyui:8188').rstrip('/').removesuffix('/api')
+    with urlopen(url + '/api/object_info', timeout=30) as response:
         info = json.load(response)
     workflows = load_workflows()
     if os.environ.get('WAN_VIDEO') == 'on':
