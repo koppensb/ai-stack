@@ -82,6 +82,8 @@ def main():
     root = args.root.resolve()
     command = ['docker', 'compose', '--project-name', 'ai-stack', '--env-file', str(root/'.env'),
                '-f', str(root/'docker-compose.yml')]
+    if (root/'compose.gpu.yml').exists():
+        command += ['-f', str(root/'compose.gpu.yml')]
     if not args.prepare_builds and (root/'compose.install.yml').exists():
         command += ['-f', str(root/'compose.install.yml')]
     if not args.prepare_builds and (root/'compose.playwright.json').exists():
@@ -104,10 +106,19 @@ def main():
         services[name] = {'image': identity, 'pull_policy': 'never'}
         inventory[name] = {'requested_image': reference, 'image_id': identity,
                            'repo_digests': info.get('RepoDigests') or []}
+        metadata = service.get('labels', {})
+        if 'ai-stack.paiton.image' in metadata:
+            inventory[name]['requested_image'] = metadata['ai-stack.paiton.image']
+            if 'ai-stack.paiton.ref' in metadata:
+                inventory[name]['launcher_commit'] = metadata['ai-stack.paiton.ref']
         labels = info['Config'].get('Labels') or {}
         commits = {key: labels[SOURCE_LABEL + key] for key in SOURCE_REPOS if SOURCE_LABEL + key in labels}
         if commits:
             inventory[name]['source_commits'] = commits
+    # Manual llama.cpp deployments can prepare their lock without the installer.
+    # The shared systemd unit always includes this file before the image lock.
+    if not (root/'compose.gpu.yml').exists():
+        write_json(root/'compose.gpu.yml', {'services': {}})
     write_json(root/'compose.image-lock.json', {'services': services})
     write_json(root/'image-inventory.json', inventory)
     print('Installed image identities locked; inventory contains no environment or credentials.')

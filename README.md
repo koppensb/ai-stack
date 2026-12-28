@@ -16,6 +16,10 @@ the latest stable ComfyUI release and bundled ComfyUI-GGUF nodes.
 For a file-by-file explanation of runtime settings, workflow JSON, and update
 behavior, see [CONFIGURATION.md](CONFIGURATION.md).
 
+For the experimental single-R9700 option, see [Paiton installation and rollback](INSTALL.md#optional-paiton-on-one-r9700).
+It retains the Big API, moves Small to CPU and coordinates chat with Open WebUI
+image generation, editing and Wan. The remaining examples use the default llama.cpp profile.
+
 ## Prerequisites
 
 - Proxmox VE host
@@ -939,7 +943,10 @@ and [Open WebUI prompt caching](https://docs.openwebui.com/features/chat-convers
 
 ## 7. Install the systemd Service (Optional)
 
-The included unit starts the stack after Docker and stops it during shutdown:
+The included unit starts the stack after Docker and stops it during shutdown.
+It requires `compose.gpu.yml` and `compose.image-lock.json`. On a manual
+llama.cpp installation, run `sudo python3 /path/to/ai-stack/scripts/lock_images.py --root /opt/ai-stack`
+after preparing all images. This creates an empty GPU override if absent.
 
 ```bash
 sudo cp /path/to/ai-stack/ai-stack.service /etc/systemd/system/ai-stack.service

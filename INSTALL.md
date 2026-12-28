@@ -592,3 +592,87 @@ and data are preserved. Normal restarts install nothing. A manual
 `docker compose pull openwebui` does not update this local image; use
 `docker compose build openwebui` instead. Installer-managed deployments also
 require a refreshed image lock, so use the installer for their upgrades.
+
+## Optional Paiton on one R9700
+
+This experimental profile targets one Radeon AI PRO R9700, Linux amd64, GPU
+index 0 and Docker Compose with support for `!override` (2.24.4 or newer).
+Allow enough RAM for Small on CPU, Vision and a copy of Big's weights during
+sleep. The Muse image and 4-bit weights alone require about 74 GB. Reserve
+additional space for the Qwen image, its weights, caches and the original
+ComfyUI assets. The original FP8 files remain available to native workflows.
+
+| Installer option | Big | Open WebUI generation and editing |
+| --- | --- | --- |
+| `--paiton off` (fresh default) | llama.cpp | ComfyUI FP8 |
+| `--paiton chat` | Muse-Glimmer via Paiton | ComfyUI FP8 |
+| `--paiton turbo` | Muse-Glimmer via Paiton | Paiton Qwen Image Turbo, 8 steps |
+| `--paiton original` | Muse-Glimmer via Paiton | Paiton Qwen Image MXFP4, 40 steps |
+
+Choose a reviewed 40-character commit of the
+[upstream project](https://github.com/Eliovp-BV/paiton-vllm-plugin) with
+[Muse-Glimmer v2](https://github.com/Eliovp-BV/paiton-vllm-plugin/blob/main/models/Muse-Glimmer-1.5-30B/README.md)
+and 4bit-r2 support. The installer executes that revision's launcher as root.
+Review the launcher and its dependencies first. The examples below use the
+commit of an existing local upstream checkout. Run from the ai-stack source
+directory. Include `--host HOST` on first install.
+
+```bash
+revision=$(git -C /path/to/reviewed/paiton-vllm-plugin rev-parse HEAD)
+python3 scripts/download_models.py --plan --paiton chat
+sudo bash install_ai_stack.sh --update-files --paiton chat --paiton-ref "$revision"
+```
+
+Test chat, tool calls, image generation and an edit before switching image engines.
+
+```bash
+sudo bash install_ai_stack.sh --update-files --paiton turbo
+# To switch to the 40-step image model
+sudo bash install_ai_stack.sh --update-files --paiton original
+# To restore llama.cpp and the original ComfyUI API graphs
+sudo bash install_ai_stack.sh --update-files --paiton off --small-device gpu
+```
+
+Omitted options retain the saved profile and revision. Paiton sets
+`LLAMA_CPP_SMALL_DEVICE=cpu` and rejects an explicit GPU selection. Use
+`--small-device cpu` on rollback if that was your original configuration.
+Stop submitting work before changing profiles. A completed install recreates
+services, retires previous managed workers and reapplies the managed WebUI
+image settings. Back up customized managed graphs first. Model caches remain.
+`--no-start` still prepares downloads and images. Finish the installation
+before rebooting or switching live traffic. After an interrupted upgrade,
+rerun the installer with the intended profile before using systemd.
+
+The installer fetches the pinned launcher, verifies the checkout, uses its
+`--download-only` and offline `--dry-run` modes, and imports the container
+command and cache mounts. Unexpected launcher formats stop installation.
+The Qwen worker uses the upstream
+[Qwen Image 2.1 container](https://github.com/Eliovp-BV/paiton-vllm-plugin/blob/main/models/Qwen-Image-2.1/README.md)
+and its own download verification. The offline plan previews model choices.
+It cannot verify an upstream launcher, network access, image tags or hardware.
+
+### Check the deployment
+
+In `/opt/ai-stack`, include the generated GPU override before the image lock
+when naming Compose files explicitly. The installer sets `COMPOSE_FILE` for
+plain Compose invocations on Paiton. Systemd uses the override and locked IDs.
+
+```bash
+cd /opt/ai-stack
+sudo docker compose -f docker-compose.yml -f compose.gpu.yml -f compose.image-lock.json config --quiet
+sudo docker compose ps
+sudo docker compose logs --tail=100 paiton-chat comfyui
+# For turbo or original
+sudo docker compose logs --tail=100 paiton-image
+```
+
+1. Check that Big streams a reply with the usual key, rejects a bad key,
+   calls an enabled tool and understands an uploaded photo with Vision enabled.
+2. In Open WebUI, generate a 1024 × 1024 image, edit it and continue chatting.
+   Repeat while another chat streams. Check that Big drains first, that Qwen
+   releases VRAM before ComfyUI completes and that Big returns to ready.
+3. Test a failed edit and a cancelled job. Check that a subsequent chat and
+   render work. With Wan enabled, test both text and reference-image video.
+4. Compare the Paiton Grafana dashboard with `amd-smi`. Check the sleep fallback
+   counter and measure time to first token after a render. If recovery is slow
+   or unstable, set `PAITON_HANDOFF=restart` and rerun the installer.

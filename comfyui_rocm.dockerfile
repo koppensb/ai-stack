@@ -62,15 +62,22 @@ RUN python3 -c "from diffusers import WanPipeline, WanImageToVideoPipeline; from
 COPY config/comfyui/unsloth_qwen_image.py /opt/comfyui-bundled-nodes/unsloth_qwen_image.py
 COPY config/comfyui/unsloth_wan/ /opt/comfyui-bundled-nodes/unsloth_wan/
 
+COPY config/comfyui/paiton_image.py /opt/comfyui-bundled-nodes/paiton_image.py
+COPY config/paiton/gpu.py /opt/ComfyUI/ai_stack_gpu.py
+
 WORKDIR /opt/ComfyUI
 
 # Open WebUI resumes chat after the worker publishes completion. Release GPU
 # allocations synchronously before that boundary, not via asynchronous /api/free.
 # Keep this build-time patch guarded: an upstream worker change needs review.
+ARG PAITON_MANAGED=0
 RUN python3 - <<'PY_HANDOFF'
 import ast
+import os
 import textwrap
 from pathlib import Path
+
+managed = os.environ.get("PAITON_MANAGED") == "1"
 
 def completion_site(tree):
     """Recognize the serial worker and the async loop introduced in ComfyUI 0.48."""
@@ -101,12 +108,20 @@ def completion_site(tree):
         raise SystemExit(f"Unsupported ComfyUI worker: expected completion results on {owner}")
     if not any(isinstance(node, ast.Expr) and node.value is call for node in ast.walk(worker)):
         raise SystemExit("Unsupported ComfyUI worker: expected standalone q.task_done")
-    return call.lineno - 1, async_loop
+    if not managed:
+        return call.lineno - 1, async_loop, None
+    method = "execute_async" if async_loop else "execute"
+    calls = [node for node in ast.walk(worker) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Attribute) and node.func.attr == method
+             and isinstance(node.func.value, ast.Name) and node.func.value.id == "e"]
+    if len(calls) != 1 or calls[0].lineno >= call.lineno or calls[0].end_lineno != calls[0].lineno:
+        raise SystemExit("Unsupported ComfyUI worker: expected one executor call before completion")
+    return call.lineno - 1, async_loop, calls[0].lineno - 1
 
 
 path = Path("main.py")
 source = path.read_text()
-anchor, async_loop = completion_site(ast.parse(source))
+anchor, async_loop, start = completion_site(ast.parse(source))
 lines = source.splitlines(keepends=True)
 indent = lines[anchor][:len(lines[anchor]) - len(lines[anchor].lstrip())]
 cleanup = """\
@@ -139,10 +154,44 @@ finally:
 """
 marker = "# AI_STACK_VRAM_HANDOFF"
 block = textwrap.indent(marker + "\n" + cleanup, indent)
-lines.insert(anchor, block)
+# Hold the GPU through cleanup for every entry point, including native Wan jobs.
+# Admission errors must still reach q.task_done and the waiting WebSocket.
+if managed and not lines[start].startswith(indent + ("run = await e.execute_async(" if async_loop else "e.execute(")):
+    raise SystemExit("Unsupported ComfyUI worker: unexpected executor call or indentation")
+guard = """\
+import ai_stack_gpu
+import contextlib
+with contextlib.ExitStack() as gpu_stack:
+    try:
+        gpu_stack.enter_context(ai_stack_gpu.workflow())
+    except (OSError, RuntimeError) as error:
+        logging.exception("GPU admission failed")
+        detail = {"prompt_id": prompt_id, "exception_message": str(error),
+                  "exception_type": type(error).__name__, "node_id": "", "node_type": "GPU",
+                  "executed": [], "traceback": [], "current_inputs": {}, "current_outputs": []}
+        server_instance.send_sync("execution_error", detail, item[3].get("client_id"))
+"""
+if async_loop:
+    guard += """\
+        from types import SimpleNamespace
+        run = SimpleNamespace(history_result={}, success=False, status_messages=[("execution_error", detail)],
+                              client_id=item[3].get("client_id"))
+"""
+else:
+    guard += """\
+        e.history_result, e.success, e.status_messages = {}, False, [("execution_error", detail)]
+"""
+guard += "    else:\n"
+if managed:
+    lines[start:anchor] = [textwrap.indent(guard, indent),
+                           textwrap.indent("".join(lines[start:anchor]) + block, "        ")]
+else:
+    lines.insert(anchor, block)
 patched = "".join(lines)
-# Verify a single insertion immediately before the same completion statement.
-if patched.count(marker) != 1 or completion_site(ast.parse(patched)) != (anchor + block.count("\n"), async_loop):
+new_anchor, new_async, new_start = completion_site(ast.parse(patched))
+if (patched.count(marker) != 1 or new_async != async_loop
+        or (managed and not new_start < new_anchor)
+        or (not managed and new_anchor != anchor + block.count("\n"))):
     raise SystemExit("VRAM handoff patch verification failed")
 path.write_text(patched)
 PY_HANDOFF

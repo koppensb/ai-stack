@@ -21,3 +21,7 @@ config/comfyui/unsloth_wan/**
 !config/comfyui/unsloth_wan/checkpoint.py
 !config/comfyui/unsloth_wan/runtime.py
 !config/comfyui/unsloth_wan/vaapi.py
+!config/comfyui/paiton_image.py
+!config/paiton/
+config/paiton/**
+!config/paiton/gpu.py

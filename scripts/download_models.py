@@ -189,6 +189,8 @@ def chat_plan(path):
 def compose_command(root):
     command = ['docker', 'compose', '--project-name', 'ai-stack', '--env-file', str(root/'.env'),
                '-f', str(root/'docker-compose.yml')]
+    if (root/'compose.gpu.yml').exists():
+        command += ['-f', str(root/'compose.gpu.yml')]
     if (root/'compose.install.yml').exists():
         command += ['-f', str(root/'compose.install.yml')]
     if (root/'compose.image-lock.json').exists():
@@ -201,16 +203,24 @@ def main():
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--plan', action='store_true', help='Show the model plan without Docker or downloads')
     parser.add_argument('--wan-video', choices=('on', 'off'), help='Include optional weights in the offline --plan')
+    parser.add_argument('--paiton', choices=('off', 'chat', 'original', 'turbo'), help='Preview an installer profile')
     args = parser.parse_args()
+    if args.paiton and not args.plan:
+        parser.error('--paiton applies only to --plan; use the installer to prepare Paiton')
     if args.wan_video and not args.plan:
         parser.error('--wan-video applies only to --plan; downloads follow the deployment setting')
     root = args.root.resolve()
     plan = [(service, name, flags)
             for service in ('llama-cpp', 'llama-cpp-small')
             for name, flags in chat_plan(root/f'config/{service}/models.ini')]
-    for service, name, _ in plan:
-        print('Chat model: ' + name, flush=True)
     if args.plan:
+        if args.paiton not in (None, 'off'):
+            print('Big: Paiton Muse-Glimmer 1.5 30B and DFlash2 (installer --download-only)')
+            if args.paiton != 'chat':
+                print('Paiton Qwen-Image-2.1 ' + args.paiton + ' (installer --download-only)')
+            plan = [entry for entry in plan if entry[0] != 'llama-cpp']
+        for service, name, _ in plan:
+            print('Chat model: ' + name, flush=True)
         for asset in comfy_assets(args.wan_video or 'off'):
             print(f'{asset.path}: {asset.size} bytes, SHA-256 {asset.sha256}\n  {asset.url}', flush=True)
         return
@@ -221,8 +231,11 @@ def main():
     config = json.loads(subprocess.check_output(command + ['config', '--format', 'json'], env=env))
     image_env = config['services']['openwebui']['environment']
     assets = comfy_assets(image_env.get('WAN_VIDEO', 'off'))
-    expected = {'IMAGE_GENERATION_MODEL': QWEN_MODEL,
-                'IMAGE_EDIT_MODEL': QWEN_MODEL}
+    if 'paiton-chat' in config['services']:
+        plan = [entry for entry in plan if entry[0] != 'llama-cpp']
+    profile = image_env.get('PAITON_IMAGE_MODEL')
+    model = f'paiton-qwen-{profile}' if profile else QWEN_MODEL
+    expected = {'IMAGE_GENERATION_MODEL': model, 'IMAGE_EDIT_MODEL': model}
     for key, value in expected.items():
         if image_env.get(key) != value:
             raise ValueError(f'{key} does not match the bundled Qwen workflows; update .env and the download manifest together.')

@@ -74,3 +74,5 @@ instructions.txt
 /.playwright-*
 /.image-lock-*
 /config/nginx/.comfyui-auth-*
+/data/paiton/
+/compose.gpu.yml

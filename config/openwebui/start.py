@@ -21,7 +21,10 @@ WORKFLOWS = {
 
 def load_workflows(directory=CONFIG):
     values = {}
-    for prefix, stem in WORKFLOWS.items():
+    stems = WORKFLOWS
+    if os.getenv("PAITON_IMAGE_MODEL"):
+        stems = {"COMFYUI": "paiton-qwen", "IMAGES_EDIT_COMFYUI": "paiton-qwen-edit"}
+    for prefix, stem in stems.items():
         workflow = json.loads((directory / f"{stem}_image.json").read_text())
         mappings = json.loads((directory / f"{stem}_nodes.json").read_text())
         # Fail at startup if an adapter mapping refers to a removed/renamed input.

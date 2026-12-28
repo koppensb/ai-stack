@@ -216,3 +216,16 @@ placeholder values are recognized by non-secret fingerprints so upgrades do not
 restore insecure example keys. Session/encryption keys are never blindly rotated.
 Validate a configured deployment with `docker compose config --quiet`. This
 uses its existing `.env`, prints no resolved credentials and starts no services.
+
+## Optional Paiton workers
+
+Treat the pinned Paiton launcher as privileged installer code. Inspect the
+chosen commit before enabling it. Model caches are under `data/paiton`.
+Both GPU workers use isolated network namespaces with loopback only. No
+Docker socket or host IPC is shared with them. The internal proxy reaches
+the authenticated Big API over a dedicated Unix socket volume. The HTTP
+handler accepts only explicit inference, model list, health and metrics
+routes. Keep vLLM development endpoints, including sleep and wake, private.
+The unauthenticated Qwen server is local to the image worker. ComfyUI uses
+a second private volume for image requests and GPU locking. Install only
+trusted custom nodes there. No Paiton service publishes a host port.

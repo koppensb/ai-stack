@@ -1,4 +1,5 @@
 import datetime, getpass, ipaddress, os, pathlib, re, secrets, shutil, subprocess, tempfile, warnings
+from prepare_paiton import validate as validate_paiton
 from security_settings import is_placeholder, select_llama_key, strong_secret, grafana_key, write_comfyui_auth
 
 root = pathlib.Path('/opt/ai-stack')
@@ -100,8 +101,15 @@ if llama_source == 'rdna-boosts':
 else:
     llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
                                    '--llama-backend', requested_backend)
+profile = os.environ.get("AI_INSTALL_PAITON") or values["PAITON_PROFILE"]
+revision = os.environ.get("AI_INSTALL_PAITON_REF") or values["PAITON_REF"]
+requested_device = os.environ.get("AI_INSTALL_SMALL_DEVICE", "")
+if profile != "off" and not requested_device:
+    requested_device = "cpu"
 small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
-                              '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
+                              '--small-device', requested_device)
+validate_paiton({**values, "PAITON_PROFILE": profile, "PAITON_REF": revision,
+                 "ROCM_GFX_TARGETS": os.environ["AI_INSTALL_GFX"], "LLAMA_CPP_SMALL_DEVICE": small_device})
 
 wan_video = choose_setting('Local Unsloth Wan FP8 video generation (15.70 GB)', ('off', 'on'), 'WAN_VIDEO',
                            '--wan-video', os.environ.get('AI_INSTALL_WAN_VIDEO', ''))
@@ -170,6 +178,11 @@ for name, previous in (('PLAYWRIGHT_SHM_SIZE', '512m'), ('OPENWEBUI_SHM_SIZE', '
 for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
     if values.get(name) == '512':
         updates[name] = '1024'
+updates.update({'PAITON_PROFILE': profile, 'PAITON_REF': revision})
+if profile != "off" or values["PAITON_PROFILE"] != "off":
+    if values.get("COMPOSE_FILE", "") not in ("", "docker-compose.yml", "docker-compose.yml:compose.gpu.yml"):
+        raise SystemExit("Review custom COMPOSE_FILE before switching Paiton profiles.")
+    updates["COMPOSE_FILE"] = "docker-compose.yml:compose.gpu.yml" if profile != "off" else "docker-compose.yml"
 updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host, 'PUBLIC_ALIAS_ORIGINS': alias_origins,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,

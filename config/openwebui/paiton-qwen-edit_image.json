@@ -1,0 +1,32 @@
+{
+  "1": {
+    "class_type": "AIStackPaitonImage",
+    "inputs": {
+      "prompt": "A forest at dawn",
+      "width": 1024,
+      "height": 1024,
+      "seed": 0,
+      "batch_size": 1,
+      "reference": [
+        "12",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "1",
+        0
+      ],
+      "filename_prefix": "Paiton/Edit"
+    }
+  },
+  "12": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "reference.png"
+    }
+  }
+}

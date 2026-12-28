@@ -48,3 +48,15 @@ config/comfyui/unsloth_wan/__init__.py
 config/comfyui/unsloth_wan/checkpoint.py
 config/comfyui/unsloth_wan/runtime.py
 config/comfyui/unsloth_wan/vaapi.py
+config/paiton/gpu.py
+config/paiton/chat.py
+config/paiton/runtime.py
+config/paiton/image.py
+config/paiton/proxy.conf
+config/comfyui/paiton_image.py
+config/openwebui/paiton-qwen_image.json
+config/openwebui/paiton-qwen_nodes.json
+config/openwebui/paiton-qwen-edit_image.json
+config/openwebui/paiton-qwen-edit_nodes.json
+config/paiton/health.py
+config/paiton/dashboard.json

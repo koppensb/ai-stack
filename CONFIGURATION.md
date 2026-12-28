@@ -690,3 +690,53 @@ configured worker image on the deployment host before first use.
 Verify with two authorized accounts: create a file with one account, confirm it
 is absent for the other, then restart the service and confirm each user's files
 remain. Runtime verification requires the deployment host.
+
+## Paiton profile
+
+The [installer](INSTALL.md#optional-paiton-on-one-r9700) saves explicit profile
+and revision choices over deployment values and then template defaults.
+`scripts/prepare_paiton.py` generates `compose.gpu.yml` for every profile,
+including an empty service override for `off`. Rerun the installer after changes
+to rebuild ComfyUI's guarded worker, regenerate the override and image lock,
+recreate containers and synchronize saved image workflows. A restart alone
+cannot switch profiles. Keep the generated override with its matching lock.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `PAITON_PROFILE` | `off` | Choose off, chat, turbo or original |
+| `PAITON_REF` | empty | Required upstream launcher commit when enabled |
+| `PAITON_WEIGHTS` | `4bit-r2` | Muse weights, also accepts `3bit-r2` |
+| `PAITON_CONTEXT` | 512000 | Requested tokens per sequence, maximum 524288 with Vision, 1048576 without |
+| `PAITON_VISION` | `true` | Allow image input to Big |
+| `LLAMA_CPP_PARALLEL` | 4 | Passed to Muse as `--max-num-seqs` |
+| `PAITON_HANDOFF` | `sleep` | Attempt vLLM level 1 sleep, or choose `restart` |
+| `PAITON_FREE_MIB` | 29440 | Minimum free VRAM for handoff, measured through Linux DRM |
+
+The internal `llama-cpp:8000` proxy keeps the original provider URL and key.
+The supervisor maps Big to glimmer for Chat Completions, Completions and
+Responses requests. Actual features depend on the packaged server. The
+llama.cpp management API and GGUF INI sampling settings do not apply.
+The discovery service keeps idle ComfyUI cleanup and the authenticated
+Prometheus target. The separate Paiton dashboard includes scheduler and
+last successful image batch timings. Native vLLM series appear only while
+Big is ready. Draft counters depend on the packaged exporter.
+
+The patched ComfyUI worker reserves the GPU for the full execution and cleanup
+of one workflow at a time, including Wan and editor jobs. File locks on the
+shared local volume give pending media priority over new chats. Active streams
+finish first. A chat waits up to 540 seconds for admission and a workflow
+waits up to 1800 seconds for Big. A caller can time out sooner. The scheduler
+checks the sleep state and free VRAM, and falls back to a restart on unsupported
+flags, failed sleep or insufficient release. Sleep discards the KV cache.
+A failed wake also triggers a cold start. A restart can take minutes.
+
+The `turbo` and `original` profiles use the private `AIStackPaitonImage` node
+through the existing ComfyUI image adapter. WebUI uploads still use LoadImage.
+The node sends a base64 PNG to the image worker. Generation supports 1024 or
+2048 square pixels and a batch of 1–8 images. Editing accepts one reference
+up to 4194304 pixels and returns 1024 square pixels. Prompts are limited to
+512 characters. Sampling steps are fixed by the selected checkpoint. Negative
+prompts and preservation of the source aspect ratio require the original
+ComfyUI workflows. Each batch shares one process. Separate jobs reload Qwen.
+The worker stops the process group and checks VRAM on success and failure.
+A client cancellation may still wait for the in-flight render to finish.

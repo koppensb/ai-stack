@@ -29,6 +29,7 @@ def env_bool(name: str, default: bool) -> bool:
 # Compose maps VRAM_* deployment names to these process-level names. Memory
 # values use MiB; delays/timeouts use seconds; percentages use the 0..100 scale.
 # Discovery queries the main router only. Small has a separate router.
+PAITON_MANAGED = env_bool("PAITON_MANAGED", False)
 LLAMA_BASE_URL = os.environ.get("LLAMA_BASE_URL", "http://llama-cpp:8000").rstrip("/")
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://comfyui:8188").rstrip("/").removesuffix("/api")
 LLAMA_API_KEY_FILE = os.environ.get("LLAMA_API_KEY_FILE", "/run/secrets/llama_cpp_api_key")
@@ -505,6 +506,10 @@ class ControlPlane:
         try:
             health_loading = self.health_loading()
             models, model_loading = self.refresh_models()
+            # Paiton serializes ComfyUI execution and Big inside its workers.
+            # Keep the independent idle ComfyUI cleanup and reachability probe.
+            if PAITON_MANAGED:
+                return
             loading = health_loading or model_loading
             demand = self.llama_demand(models, loading)
         except (OSError, ValueError, RuntimeError, URLError) as error:
@@ -568,6 +573,9 @@ class ControlPlane:
     # Prometheus relabels llama_model_id into ?model=... on its /metrics request.
     # No loaded model means an empty discovery list, not a router outage.
     def target_payload(self) -> List[Dict[str, Any]]:
+        if PAITON_MANAGED:
+            # The scheduler remains observable while vLLM is asleep.
+            return [{"targets": ["llama-cpp:8000"], "labels": {"llama_model_id": "Big"}}]
         with self.lock:
             models = list(self.models)
         return [{"targets": ["llama-cpp:8000"], "labels": {"llama_model_id": str(model["id"])}}

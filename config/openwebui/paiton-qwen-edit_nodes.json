@@ -1,0 +1,23 @@
+[
+  {
+    "type": "prompt",
+    "node_ids": [
+      "1"
+    ],
+    "key": "prompt"
+  },
+  {
+    "type": "seed",
+    "node_ids": [
+      "1"
+    ],
+    "key": "seed"
+  },
+  {
+    "type": "image",
+    "node_ids": [
+      "12"
+    ],
+    "key": "image"
+  }
+]

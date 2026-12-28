@@ -1,0 +1,37 @@
+[
+  {
+    "type": "prompt",
+    "node_ids": [
+      "1"
+    ],
+    "key": "prompt"
+  },
+  {
+    "type": "width",
+    "node_ids": [
+      "1"
+    ],
+    "key": "width"
+  },
+  {
+    "type": "height",
+    "node_ids": [
+      "1"
+    ],
+    "key": "height"
+  },
+  {
+    "type": "seed",
+    "node_ids": [
+      "1"
+    ],
+    "key": "seed"
+  },
+  {
+    "type": "n",
+    "node_ids": [
+      "1"
+    ],
+    "key": "batch_size"
+  }
+]

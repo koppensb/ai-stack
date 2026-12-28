@@ -15,6 +15,8 @@ LLAMA_REF=
 LLAMA_BACKEND=
 LLAMA_IMAGE=
 SMALL_DEVICE=
+PAITON=
+PAITON_REF=
 WAN_VIDEO=
 WAIT_SECONDS=1800
 START=1
@@ -34,6 +36,8 @@ sudo bash install_ai_stack.sh --host ai.example.local [options]
   --llama-image local|rdna-boosts  Build locally (default) or pull the RDNA Boosts ROCm GPU image
   --llama-ref REF     Upstream llama.cpp revision for local builds (saved value or master)
   --llama-backend rocm|vulkan  GPU backend for llama.cpp (default: rocm; ComfyUI uses ROCm)
+  --paiton off|chat|turbo|original  Optional R9700 profile (forces Small to CPU)
+  --paiton-ref SHA    Reviewed upstream Git commit (40 lowercase hex digits)
   --wan-video on|off  Install local Wan video generation (fresh default: off; 15.70 GB)
   --small-device cpu|gpu  Select Small model device explicitly (also unattended)
   --wait SECONDS      Service readiness timeout (default: 1800)
@@ -68,11 +72,13 @@ while (($#)); do
       (($# >= 2)) && [[ "$2" != --* ]] || die 'Missing value for --host-aliases.'
       export AI_INSTALL_HOST_ALIASES="$2"
       shift 2 ;;
-    --source|--host|--gfx|--llama-ref|--llama-backend|--llama-image|--wait|--gpu-driver-series|--small-device|--wan-video)
+    --source|--host|--gfx|--llama-ref|--llama-backend|--llama-image|--wait|--gpu-driver-series|--small-device|--wan-video|--paiton|--paiton-ref)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
         --source) SOURCE=$2 ;; --host) HOST_NAME=$2 ;; --gfx) GFX=$2 ;;
         --small-device) SMALL_DEVICE=$2 ;;
+        --paiton) PAITON=$2 ;;
+        --paiton-ref) PAITON_REF=$2 ;;
         --wan-video) WAN_VIDEO=$2 ;;
         --llama-backend) LLAMA_BACKEND=$2 ;;
         --llama-image) LLAMA_IMAGE=$2 ;;
@@ -83,6 +89,8 @@ while (($#)); do
     *) die "Unknown option: $1" ;;
   esac
 done
+[[ -z "$PAITON" || "$PAITON" =~ ^(off|chat|turbo|original)$ ]] || die 'Invalid --paiton profile.'
+[[ -z "$PAITON_REF" || "$PAITON_REF" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid --paiton-ref SHA.'
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || die '--wait must be positive.'
 [[ -z "$GFX" || "$GFX" =~ ^gfx[0-9a-f]+$ ]] || die 'Invalid GPU target.'
 [[ -z "$LLAMA_REF" || "$LLAMA_REF" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || die 'Invalid llama.cpp reference.'
@@ -106,7 +114,7 @@ MANIFEST="$SOURCE/scripts/deployment_files.txt"
 while IFS= read -r file; do
   [[ -f "$SOURCE/$file" ]] || die "Missing deployment file: $file"
 done < "$MANIFEST"
-for f in scripts/install_gpu_driver.sh scripts/verify_gpu_compute.py config/openwebui/apply_open_terminal.py scripts/download_models.py scripts/check_managed_files.py scripts/configure_install.py scripts/security_settings.py scripts/lock_images.py scripts/prepare_playwright.py scripts/verify_playwright.py scripts/check_amd_runtime.py scripts/verify_comfyui_gpu.py config/openwebui/apply_qwen_images.py config/openwebui/apply_openwebui_parameters.py config/openwebui/verify_qwen_workflows.py ai-stack.service .env.example; do
+for f in scripts/install_gpu_driver.sh scripts/verify_gpu_compute.py config/openwebui/apply_open_terminal.py scripts/download_models.py scripts/check_managed_files.py scripts/configure_install.py scripts/prepare_paiton.py scripts/security_settings.py scripts/lock_images.py scripts/prepare_playwright.py scripts/verify_playwright.py scripts/check_amd_runtime.py scripts/verify_comfyui_gpu.py config/openwebui/apply_qwen_images.py config/openwebui/apply_openwebui_parameters.py config/openwebui/verify_qwen_workflows.py ai-stack.service .env.example; do
   [[ -f "$SOURCE/$f" ]] || die "Missing source file: $SOURCE/$f (see --source)."
 done
 if [[ "$SOURCE" != "$TARGET" && -d "$TARGET" ]] && (( ! UPDATE_FILES )); then
@@ -212,8 +220,9 @@ compose() {
   local browser_build_args=()
   if [[ -f "$TARGET/compose.playwright.json" ]]; then browser_build_args=(-f "$TARGET/compose.playwright.json"); fi
   if ((AI_USE_IMAGE_LOCK)); then image_lock_args=(-f "$TARGET/compose.image-lock.json"); fi
-  env -i PATH="$PATH" HOME=/root docker compose --project-name ai-stack --env-file "$TARGET/.env" -f "$TARGET/docker-compose.yml" -f "$TARGET/compose.install.yml" "${browser_build_args[@]}" "${image_lock_args[@]}" "$@"
+  env -i PATH="$PATH" HOME=/root docker compose --project-name ai-stack --env-file "$TARGET/.env" -f "$TARGET/docker-compose.yml" -f "$TARGET/compose.gpu.yml" -f "$TARGET/compose.install.yml" "${browser_build_args[@]}" "${image_lock_args[@]}" "$@"
 }
+export AI_INSTALL_PAITON="$PAITON" AI_INSTALL_PAITON_REF="$PAITON_REF"
 export AI_INSTALL_SOURCE="$SOURCE"
 export AI_INSTALL_NON_INTERACTIVE="$NON_INTERACTIVE"
 export AI_INSTALL_WAN_VIDEO="$WAN_VIDEO"
@@ -222,6 +231,13 @@ export AI_INSTALL_LLAMA_BACKEND="$LLAMA_BACKEND"
 export AI_INSTALL_LLAMA_IMAGE="$LLAMA_IMAGE"
 export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX" AI_INSTALL_REF="$LLAMA_REF"
 python3 "$SOURCE/scripts/configure_install.py"
+
+# Only the explicit Paiton profile checks out and executes the reviewed upstream launcher.
+if ! command -v git >/dev/null; then
+  profile=$(env -i PATH="$PATH" HOME=/root docker compose --env-file "$TARGET/.env" -f "$TARGET/docker-compose.yml" config --environment | grep '^PAITON_PROFILE=')
+  if [[ "$profile" != PAITON_PROFILE=off ]]; then apt-get install -y git; fi
+fi
+python3 "$SOURCE/scripts/prepare_paiton.py" --root "$TARGET"
 
 # Resolve moving source refs before Docker evaluates its build cache.
 python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET" --prepare-builds
@@ -241,14 +257,23 @@ find config/grafana -type f -exec chmod 0644 {} +
 compose config --quiet
 
 # Read the effective target after the configuration helper has applied any interactive choice.
-llama_target=$(compose config --format json llama-cpp | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["llama-cpp"].get("build", {}).get("target", "rdna-boosts"))')
+services=$(compose config --services)
+if grep -Fxq paiton-chat <<< "$services"; then
+  llama_target=paiton
+else
+  llama_target=$(compose config --format json llama-cpp | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["llama-cpp"].get("build", {}).get("target", "rdna-boosts"))')
+fi
 case "$llama_target" in
+  paiton) ;;
   gpu-rocm|rdna-boosts) device_pattern='(ROCm|HIP)' ;;
   gpu-vulkan) device_pattern='Vulkan' ;;
   *) die "Unsupported llama.cpp build target: $llama_target" ;;
 esac
 log "Preparing inference images for $GFX (llama.cpp GPU profile: $llama_target)"
-if [[ "$llama_target" == rdna-boosts ]]; then
+if [[ "$llama_target" == paiton ]]; then
+  compose pull --policy always llama-cpp
+  compose build comfyui llama-cpp-small
+elif [[ "$llama_target" == rdna-boosts ]]; then
   log 'Pulling the RDNA Boosts GPU image'
   compose pull --ignore-buildable --policy always llama-cpp llama-cpp-small
   # Only CPU-mode Small has a build definition with this image source.
@@ -282,13 +307,21 @@ log 'Checking browser compatibility, sandbox and egress in a disposable project'
 python3 "$SOURCE/scripts/verify_playwright.py" --root "$TARGET"
 log 'Checking GPU computation in the ComfyUI ROCm container'
 compose run --rm --no-deps --pull never -T --entrypoint python3 comfyui - < "$SOURCE/scripts/verify_gpu_compute.py"
-log 'Checking GPU visibility in the selected llama.cpp runtime'
-if ! LLAMA_DEVICES=$(compose run --rm --no-deps --pull never -T llama-cpp --list-devices 2>&1); then
-  printf '%s\n' "$LLAMA_DEVICES" >&2
-  die 'The llama.cpp GPU runtime check failed.'
+if [[ "$llama_target" == paiton ]]; then
+  for worker in paiton-chat paiton-image; do
+    if grep -Fxq "$worker" <<< "$services"; then
+      compose run --rm --no-deps --pull never -T --entrypoint python3 "$worker" - < "$SOURCE/scripts/verify_gpu_compute.py"
+    fi
+  done
+else
+  log 'Checking GPU visibility in the selected llama.cpp runtime'
+  if ! LLAMA_DEVICES=$(compose run --rm --no-deps --pull never -T llama-cpp --list-devices 2>&1); then
+    printf '%s\n' "$LLAMA_DEVICES" >&2
+    die 'The llama.cpp GPU runtime check failed.'
+  fi
+  printf '%s\n' "$LLAMA_DEVICES"
+  grep -Eq "^[[:space:]]*${device_pattern}[0-9]+:" <<< "$LLAMA_DEVICES" || die "llama.cpp did not list a GPU for $llama_target."
 fi
-printf '%s\n' "$LLAMA_DEVICES"
-grep -Eq "^[[:space:]]*${device_pattern}[0-9]+:" <<< "$LLAMA_DEVICES" || die "llama.cpp did not list a GPU for $llama_target."
 # Publish the new boot images only after the selected backend passes its check.
 python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET"
 AI_USE_IMAGE_LOCK=1
@@ -313,9 +346,18 @@ if ((START)); then
     docker stop open-terminal
     docker rm open-terminal
   fi
+  # Retire only former managed workers. Leaving Big alive would strand its VRAM on rollback.
+  for worker in paiton-chat paiton-image; do
+    if ! grep -Fxq "$worker" <<< "$services"; then
+      ids=$(docker ps -aq --filter label=com.docker.compose.project=ai-stack --filter "label=com.docker.compose.service=$worker" --filter label=ai-stack.paiton.image)
+      while read -r id; do
+        if [[ -n "$id" ]]; then docker stop "$id"; docker rm "$id"; fi
+      done <<< "$ids"
+    fi
+  done
   if ! compose up -d --no-build --wait --wait-timeout "$WAIT_SECONDS" "${recreate_args[@]}"; then
     compose ps -a
-    die "Services are not ready. In $TARGET, check logs with docker compose -f docker-compose.yml -f compose.install.yml logs."
+    die "Services are not ready. In $TARGET, check logs with docker compose -f docker-compose.yml -f compose.gpu.yml -f compose.install.yml logs."
   fi
   # Compose waited for the ComfyUI HTTP health check. Verify its GPU separately.
   compose exec -T comfyui python3 - < "$SOURCE/scripts/verify_comfyui_gpu.py"

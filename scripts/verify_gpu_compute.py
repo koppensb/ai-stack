@@ -1,11 +1,19 @@
-"""Exercise the built ComfyUI ROCm runtime before downloading model weights."""
+"""Exercise the selected ComfyUI or Paiton ROCm runtime without loading weights."""
 import io
 import os
 
 import torch
 
 if not torch.version.hip or not torch.cuda.is_available():
-    raise SystemExit("The ComfyUI ROCm runtime cannot access an AMD GPU")
+    raise SystemExit("The selected ROCm runtime cannot access an AMD GPU")
+if "PAITON_COMMAND" in os.environ:
+    import sys
+    sys.path.insert(0, "/opt/ai-paiton")
+    from gpu import free_mib
+
+    if torch.cuda.device_count() != 1 or "R9700" not in torch.cuda.get_device_name(0).upper():
+        raise SystemExit("Paiton requires exactly one visible Radeon AI PRO R9700")
+    print(f"DRM reports {free_mib()} MiB free before installation checks")
 # A small allocation and real kernel launch detect more than device enumeration.
 for index in range(torch.cuda.device_count()):
     device = f"cuda:{index}"
