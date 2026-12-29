@@ -9,7 +9,7 @@ trap 'printf "Installation failed (line %s). Fix the issue and run the installer
 SOURCE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 TARGET=/opt/ai-stack
 HOST_NAME=
-unset AI_INSTALL_HOST_ALIASES
+unset AI_INSTALL_HOST_ALIASES AI_INSTALL_TRUSTED_NETWORK
 GFX=
 PAITON=
 PAITON_REF=
@@ -27,10 +27,11 @@ sudo bash install_ai_stack.sh --host ai.example.local --paiton-ref SHA [options]
                      Optional for an existing installation
   --host-aliases LIST  Replace saved aliases with comma-separated DNS names or IPv4 addresses
                       Pass an empty string to clear aliases; omission keeps them
+  --trusted-network CIDR  Trusted client network for first WebUI signup (prompted if missing)
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
   --paiton turbo|original  Qwen Image profile (fresh default: turbo)
   --paiton-ref SHA    Reviewed commit (40 lowercase hex digits, required unless saved)
-  --wait SECONDS      Override readiness timeout (default: at least 1800, 2100 with stock settings)
+  --wait SECONDS      Override readiness timeout (default: at least 1800 with stock settings)
   --no-start          Configure, build and download models without starting the stack
   --update-files      Back up and replace managed application/configuration files
   --install-gpu-driver Install missing GPU driver/rocminfo on supported systems
@@ -62,10 +63,11 @@ while (($#)); do
       (($# >= 2)) && [[ "$2" != --* ]] || die 'Missing value for --host-aliases.'
       export AI_INSTALL_HOST_ALIASES="$2"
       shift 2 ;;
-    --source|--host|--gfx|--wait|--gpu-driver-series|--paiton|--paiton-ref)
+    --source|--host|--trusted-network|--gfx|--wait|--gpu-driver-series|--paiton|--paiton-ref)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
         --source) SOURCE=$2 ;; --host) HOST_NAME=$2 ;; --gfx) GFX=$2 ;;
+        --trusted-network) export AI_INSTALL_TRUSTED_NETWORK="$2" ;;
         --paiton) PAITON=$2 ;;
         --paiton-ref) PAITON_REF=$2 ;;
         --wait) WAIT_SECONDS=$2 ;;
@@ -92,9 +94,9 @@ SOURCE=$(cd -- "$SOURCE" && pwd -P)
 MANIFEST="$SOURCE/scripts/deployment_files.txt"
 [[ -f "$MANIFEST" ]] || die "Missing deployment manifest: $MANIFEST"
 while IFS= read -r file; do
-  [[ -f "$SOURCE/$file" ]] || die "Missing deployment file: $file"
+  [[ "$file" != /* && "$file" != *..* && -f "$SOURCE/$file" && ! -L "$SOURCE/$file" ]] || die "Missing deployment file: $file"
 done < "$MANIFEST"
-for f in scripts/install_gpu_driver.sh scripts/verify_gpu_compute.py config/openwebui/apply_open_terminal.py scripts/check_managed_files.py scripts/configure_install.py scripts/prepare_paiton.py scripts/security_settings.py scripts/lock_images.py scripts/prepare_playwright.py scripts/verify_playwright.py scripts/check_amd_runtime.py config/openwebui/apply_qwen_images.py config/openwebui/apply_openwebui_parameters.py ai-stack.service .env.example; do
+for f in scripts/compose_settings.py scripts/prepare_webui_models.py scripts/install_gpu_driver.sh scripts/verify_gpu_compute.py config/openwebui/apply_open_terminal.py scripts/check_managed_files.py scripts/configure_install.py scripts/prepare_paiton.py scripts/security_settings.py scripts/lock_images.py scripts/prepare_playwright.py scripts/verify_playwright.py scripts/check_amd_runtime.py config/openwebui/apply_qwen_images.py config/openwebui/apply_openwebui_parameters.py ai-stack.service .env.example; do
   [[ -f "$SOURCE/$f" ]] || die "Missing source file: $SOURCE/$f (see --source)."
 done
 if [[ "$SOURCE" != "$TARGET" && -d "$TARGET" ]] && (( ! UPDATE_FILES )); then
@@ -159,7 +161,36 @@ fi
 docker info --format '{{json .Runtimes}}' | python3 "$SOURCE/scripts/check_amd_runtime.py"
 
 log 'Preparing stack files and configuration'
-install -d -m 0755 "$TARGET"
+[[ ! -L "$TARGET" ]] || die 'The deployment root must be a real directory.'
+install -d -o root -g root -m 0755 "$TARGET"
+# Repair existing managed paths too. --ignore-existing skips file metadata.
+# Do not follow links or recurse into service data or operator-owned files.
+while IFS= read -r file; do
+  path="$TARGET/$file"
+  [[ "$(realpath -m "$path")" == "$path" ]] || die "Unexpected deployment symlink: $file"
+  if [[ -e "$path" ]]; then
+    [[ -f "$path" && "$(stat -c %h "$path")" == 1 ]] || die "Expected a regular managed file: $file"
+  fi
+  while [[ "$path" != "$TARGET" ]]; do
+    if [[ -e "$path" ]]; then
+      chown root:root "$path"
+      chmod go-w "$path"
+    fi
+    path=$(dirname "$path")
+  done
+done < "$MANIFEST"
+# Protect installer-written credentials before validating or updating them.
+for file in .env config/llama-cpp/api-key.txt config/nginx/certs; do
+  [[ "$(realpath -m "$TARGET/$file")" == "$TARGET/$file" ]] || die "Unexpected credential path: $file"
+  if [[ "$file" != config/nginx/certs && -e "$TARGET/$file" ]]; then
+    [[ -f "$TARGET/$file" && "$(stat -c %h "$TARGET/$file")" == 1 ]] || die "Expected a regular credential file: $file"
+    chown root:root "$TARGET/$file"
+    # Preserve the Prometheus read ACL even if subsequent validation fails.
+    if [[ "$file" == .env ]]; then chmod 0600 "$TARGET/$file"; fi
+  fi
+done
+install -d -o root -g root -m 0755 "$TARGET/config/llama-cpp"
+install -d -o root -g root -m 0700 "$TARGET/config/nginx/certs"
 # Validate the pinned revision and saved settings before archiving runtime files.
 if [[ ! -f "$TARGET/.env" ]]; then
   template="$SOURCE/.env.example"
@@ -178,7 +209,7 @@ if [[ "$SOURCE" != "$TARGET" ]]; then
   if ((UPDATE_FILES)); then
     backup="$TARGET/.installer-backups/$(date +%Y%m%d%H%M%S)-$$"
     install -d -m 0700 "$backup"
-    rsync -ar --checksum --backup --backup-dir="$backup" --files-from="$MANIFEST" "$SOURCE/" "$TARGET/"
+    rsync -ar --chown=root:root --chmod=D755,F644 --checksum --backup --backup-dir="$backup" --files-from="$MANIFEST" "$SOURCE/" "$TARGET/"
     # Archive replaced managed files so providers no longer load them.
     for retired in \
       compose.install.yml \
@@ -227,9 +258,15 @@ if [[ "$SOURCE" != "$TARGET" ]]; then
       fi
     done
   else
-    rsync -ar --ignore-existing --files-from="$MANIFEST" "$SOURCE/" "$TARGET/"
+    rsync -ar --chown=root:root --chmod=D755,F644 --ignore-existing --files-from="$MANIFEST" "$SOURCE/" "$TARGET/"
   fi
 fi
+# Keep non-root services able to read the manifest even with a restrictive source umask.
+while IFS= read -r file; do
+  chown root:root "$TARGET/$file"
+  chmod 0644 "$TARGET/$file"
+done < "$MANIFEST"
+chmod 0755 "$TARGET/config/nginx/15-alias-origins.sh"
 # Bind-mounted configuration may have changed without changing Compose.
 # Retain this marker through --no-start or failed installation attempts.
 touch "$TARGET/.installer-recreate-required"
@@ -256,16 +293,34 @@ chown root:root .env config/llama-cpp/api-key.txt config/nginx/certs/nginx.key
 chmod 0600 .env config/llama-cpp/api-key.txt config/nginx/certs/nginx.key
 # Prometheus runs as UID 65534 and must read the same bind-mounted secret.
 setfacl -m u:65534:r config/llama-cpp/api-key.txt
-find config/grafana -type d -exec chmod 0755 {} +
-find config/grafana -type f -exec chmod 0644 {} +
 compose config --quiet
 
 log 'Building Open WebUI with the pinned Pandoc binary wheel and checking document conversion'
 compose build openwebui
+log 'Preparing and verifying the persistent WebUI model cache'
+webui_image=$(compose config --format json openwebui | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["openwebui"]["image"])')
+whisper_model=$(compose config --format json openwebui | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["openwebui"]["environment"]["WHISPER_MODEL"])')
+# Mount only cache files. The preparation process needs no application secrets or DB.
+for phase in prepare verify; do
+  cache_args=()
+  if [[ "$phase" == verify ]]; then
+    cache_args=(--network none -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1)
+  fi
+  docker run --rm -i --pull never "${cache_args[@]}" --entrypoint python \
+    -e "WHISPER_MODEL=$whisper_model" -e WHISPER_MODEL_DIR=/app/backend/data/cache/whisper/models \
+    -v "$TARGET/data/openwebui/cache:/app/backend/data/cache" \
+    "$webui_image" - "$phase" < "$SOURCE/scripts/prepare_webui_models.py"
+done
 log 'Deriving the remote browser version from the built Open WebUI image'
 python3 "$SOURCE/scripts/prepare_playwright.py" --root "$TARGET"
 compose build playwright
 compose pull web-egress nginx terminals searxng search-gateway paiton paiton-images prometheus grafana
+# SearXNG must not recursively change ownership of the managed configuration.
+searxng_image=$(compose config --format json searxng | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["searxng"]["image"])')
+searxng_uid=$(docker run --rm --pull never --network none --entrypoint id "$searxng_image" -u searxng)
+searxng_gid=$(docker run --rm --pull never --network none --entrypoint id "$searxng_image" -g searxng)
+[[ "$searxng_uid:$searxng_gid" =~ ^[1-9][0-9]*:[1-9][0-9]*$ ]] || die 'Invalid SearXNG runtime user.'
+chown -R "$searxng_uid:$searxng_gid" data/searxng
 # The worker is launched by Terminals, so Compose only pulls its orchestrator.
 log 'Pre-pulling the configured Open Terminal workspace image'
 if ! terminal_worker_image=$(compose config --format json | python3 -c '
@@ -310,13 +365,8 @@ print(max(1800, 2 * start + 300))
     systemctl stop ai-stack-terminal-reset.service
     rm -f /etc/systemd/system/ai-stack-terminal-reset.{timer,service}
   fi
-  # Remove only the legacy shared container; preserve its bind-mounted files.
-  if docker container inspect open-terminal >/dev/null 2>&1; then
-    docker stop open-terminal
-    docker rm open-terminal
-  fi
-  # Retire obsolete inference services without removing user data or unrelated services.
-  for worker in llama-cpp llama-cpp-small comfyui llama-metrics-discovery; do
+  # Scope legacy cleanup to containers owned by this Compose project.
+  for worker in open-terminal llama-cpp llama-cpp-small comfyui llama-metrics-discovery; do
     ids=$(docker ps -aq --filter label=com.docker.compose.project=ai-stack --filter "label=com.docker.compose.service=$worker")
     while read -r id; do
       if [[ -n "$id" ]]; then docker stop "$id"; docker rm "$id"; fi
@@ -327,7 +377,9 @@ print(max(1800, 2 * start + 300))
     die "Services are not ready. In $TARGET, check logs with docker compose -f docker-compose.yml -f compose.gpu.yml logs."
   fi
   compose exec -T nginx nginx -t
-  curl -kfsS --retry 10 --retry-delay 3 --retry-all-errors --max-time 15 https://localhost:8443/health >/dev/null
+  for proxy in paiton paiton-images; do compose exec -T "$proxy" nginx -t; done
+  origin=$(compose config --format json nginx | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["nginx"]["environment"]["PUBLIC_ORIGIN"])')
+  curl --noproxy '*' --connect-to '::127.0.0.1:8443' -kfsS --retry 10 --retry-delay 3 --retry-all-errors --max-time 15 "$origin/health" >/dev/null
   # Verify reachability from the only image client, without starting Qwen.
   compose exec -T openwebui python - <<'PY_CHECK'
 import json, os, urllib.request
@@ -355,13 +407,15 @@ PY_CHECK
 fi
 log 'Setup complete'
 printf 'Configuration and credentials: %s/.env (readable by root only)\n' "$TARGET"
-compose config --format json nginx | python3 -c '
+compose config --format json | python3 -c '
 import json, sys
 
-origins = json.load(sys.stdin)["services"]["nginx"]["environment"]
+services = json.load(sys.stdin)["services"]
+origins = services["nginx"]["environment"]
 public = origins["PUBLIC_ORIGIN"]
 print(f"Open WebUI: {public}/")
 print(f"Grafana: {public}/grafana/ (admin)")
+group = services["openwebui"]["environment"]["OPEN_TERMINAL_ACCESS_GROUP"].strip()
+print(f"Terminal access: add trusted users to the {group} group in Open WebUI.")
 '
-printf 'Terminal access: add trusted users to the Terminal-Zugriff group in Open WebUI.\n'
 printf 'Self-signed TLS: expect a browser warning. Big loads at startup. Qwen Image loads only on demand.\n'

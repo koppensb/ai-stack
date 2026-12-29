@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show the offline model plan. The installer uses prepare_paiton.py for both downloads."""
+"""Preview the installer model plan without resolving container image defaults."""
 import argparse
 
 
@@ -12,6 +12,7 @@ def main():
     args = parser.parse_args()
     print('Big: Paiton Muse Glimmer 1.5 30B (weights selected during installation)')
     print('Image generation and editing: Paiton Qwen Image 2.1', args.paiton)
+    print('WebUI: image-default embeddings, optional reranker, tokenizer and configured Whisper model')
 
 
 if __name__ == '__main__':

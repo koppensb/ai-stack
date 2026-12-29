@@ -2,11 +2,12 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
-from apply_openwebui_parameters import INTERFACE_DEFAULTS, SEARCH_LANGUAGE_POLICY
+from apply_openwebui_parameters import ACCESS, INTERFACE_DEFAULTS, RELOAD_SECURITY, SEARCH_LANGUAGE_POLICY
 from apply_context_compaction import COMPACTION_PROMPT
 from apply_open_terminal import terminal_connection
 
@@ -104,12 +105,52 @@ def main():
         os.environ[env_key] = template
     os.environ["TASK_MODEL_PARAMS"] = json.dumps(TASK_MODEL_PARAMS)
     os.environ["CONTEXT_COMPACTION_PROMPT_TEMPLATE"] = COMPACTION_PROMPT
-    # Keep the web server as PID 1; the short-lived helper waits for signup.
-    subprocess.Popen(
-        [sys.executable, str(CONFIG / "apply_openwebui_parameters.py"), "--wait-for-admin"],
-        cwd="/app/backend",
-    )
-    os.execvp("bash", ["bash", "/app/backend/start.sh"])
+    serve()
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def serve():
+    """Publish readiness only after verified security writes have taken effect."""
+    def shutdown(signum, frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, shutdown)
+    for attempt in range(2):
+        for name in ("trusted", "ready", "reload"):
+            (ACCESS / name).unlink(missing_ok=True)
+        server = subprocess.Popen(["bash", "/app/backend/start.sh"])
+        try:
+            helper = subprocess.Popen(
+                [sys.executable, str(CONFIG / "apply_openwebui_parameters.py"), "--wait-for-admin"],
+                cwd="/app/backend",
+            )
+            try:
+                while server.poll() is None:
+                    try:
+                        status = helper.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        continue
+                    if status == RELOAD_SECURITY and not attempt:
+                        print("Reloading WebUI after verified security changes", flush=True)
+                        break
+                    if status:
+                        raise SystemExit("WebUI security setup failed or did not converge")
+                    raise SystemExit(server.wait())
+                else:
+                    raise SystemExit(server.returncode)
+            finally:
+                stop(helper)
+        finally:
+            stop(server)
 
 
 if __name__ == "__main__":

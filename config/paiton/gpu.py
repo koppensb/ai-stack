@@ -25,6 +25,20 @@ def requested():
         return not try_lock(intent, fcntl.LOCK_SH)
 
 
+@contextlib.contextmanager
+def waiting_chat():
+    """Advertise a waiter until admission or cancellation, even across a cold start."""
+    with (ROOT / "chat-waiters").open("a") as waiter:
+        fcntl.flock(waiter, fcntl.LOCK_SH)
+        yield
+
+
+def chats_waiting():
+    # Probe short-lived shared locks. Crashes cannot leave a stale waiter count.
+    with (ROOT / "chat-waiters").open("a") as probe:
+        return not try_lock(probe)
+
+
 def free_mib():
     # A single discrete AMD card is required. Never guess a card on multi-GPU hosts.
     cards = [p.parent for p in Path("/sys/class/drm").glob("card[0-9]*/device/mem_info_vram_total")
@@ -49,12 +63,14 @@ def wait_free(seconds=15):
 
 
 class ImageQueue:
-    """Serialize uploads in FIFO order and keep intent until the queue drains."""
+    """Run image batches in FIFO order, yielding to queued chats after two turns."""
 
     def __init__(self):
         self.condition = threading.Condition()
         self.pending = deque()
         self.intent = None
+        self.streak = 0
+        self.resume_seconds = int(os.environ["PAITON_RESUME_SECONDS"])
         self.queue_seconds = int(os.environ["PAITON_QUEUE_SECONDS"])
         self.drain_seconds = int(os.environ["PAITON_DRAIN_SECONDS"])
 
@@ -80,14 +96,35 @@ class ImageQueue:
         finally:
             with self.condition:
                 self.pending.remove(ticket)
-                if not self.pending and self.intent is not None:
-                    self.intent.close()
-                    self.intent = None
+                if not self.pending:
+                    if self.intent is not None:
+                        self.intent.close()
+                        self.intent = None
+                    if not chats_waiting():
+                        self.streak = 0
                 self.condition.notify_all()
+
+    def yield_to_chat(self, connection):
+        # Do not signal image demand again until waiting streams have actually
+        # been admitted. A timer alone can expire while Big is still loading.
+        if self.streak < 2 or not chats_waiting():
+            return
+        if self.intent is not None:
+            self.intent.close()
+            self.intent = None
+        deadline = time.monotonic() + self.resume_seconds
+        while chats_waiting():
+            if disconnected(connection):
+                raise ConnectionAbortedError
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Big did not resume within the chat admission window")
+            time.sleep(0.1)
+        self.streak = 0
 
     @contextlib.contextmanager
     def workflow(self, connection):
         """Only the current turn may claim the GPU, after validating its input."""
+        self.yield_to_chat(connection)
         if self.intent is None:
             intent = (ROOT / "intent").open("a")
             # A concurrent shared intent probe can briefly hold this lock.
@@ -109,4 +146,6 @@ class ImageQueue:
             wait_free()
             if disconnected(connection):
                 raise ConnectionAbortedError
+            # Failed launches also consume a turn so retries cannot starve Big.
+            self.streak = min(2, self.streak + 1)
             yield

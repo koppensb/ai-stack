@@ -1,4 +1,4 @@
-# Deployment values come from .env; .env.example is the complete template.
+# The installer combines operator settings with generated deployment values.
 # Fixed service URLs, container paths and security settings stay here.
 # expose documents internal service ports; only nginx ports are host-published.
 # Internal bridges carry service traffic without providing an Internet route.
@@ -7,13 +7,15 @@ networks:
     # Only NGINX publishes host ports.
     driver: bridge
   egress-net:
-    # Open WebUI downloads and SearXNG provider requests.
+    # Open WebUI outbound requests. SearXNG has a separate bridge.
+    driver: bridge
+  search-outbound:
     driver: bridge
   terminal-net:
     name: ai-stack-terminals
     # Dedicated network with outbound access for package installation.
     driver: bridge
-  frontend-net:
+  terminal-control:
     driver: bridge
     internal: true
   paiton-net:
@@ -24,6 +26,9 @@ networks:
     driver: bridge
     internal: true
   image-net:
+    driver: bridge
+    internal: true
+  search-backend:
     driver: bridge
     internal: true
   search-net:
@@ -44,18 +49,33 @@ networks:
 # read ACL for Prometheus so it can authenticate model-metrics requests.
 secrets:
   llama_cpp_api_key:
-    file: ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/llama-cpp/api-key.txt
+    file: ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/llama-cpp/api-key.txt
 
 volumes:
+  webui-access:
   paiton-gpu:
   paiton-api:
   paiton-image-api:
 
+x-paiton-proxy: &paiton-proxy
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 128
+  image: nginx:stable-trixie
+  user: nginx
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /etc/nginx/conf.d:rw,nosuid,nodev,noexec,size=1m,mode=1777
+    - /var/cache/nginx:rw,nosuid,nodev,noexec,size=256m,mode=1777
+    - /tmp:rw,nosuid,nodev,noexec,size=8m,mode=1777
+  restart: unless-stopped
+
 services:
   # Each proxy sees only its own socket. compose.gpu.yml adds the offline workers.
   paiton:
-    image: nginx:stable-trixie
-    restart: unless-stopped
+    <<: *paiton-proxy
     networks: [paiton-net, paiton-metrics-net]
     environment:
       NGINX_ENVSUBST_FILTER: "^PAITON_PROXY_SECONDS$"
@@ -65,8 +85,7 @@ services:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
 
   paiton-images:
-    image: nginx:stable-trixie
-    restart: unless-stopped
+    <<: *paiton-proxy
     networks: [image-net]
     environment:
       NGINX_ENVSUBST_FILTER: "^PAITON_PROXY_SECONDS$"
@@ -76,13 +95,15 @@ services:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
 
   nginx:
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 256
     image: nginx:stable-trixie
     container_name: nginx
     shm_size: ${NGINX_SHM_SIZE:-64m}
     restart: unless-stopped
     networks:
       - gateway-net
-      - frontend-net
       - paiton-net
       - monitoring-net
     depends_on:
@@ -94,6 +115,7 @@ services:
         condition: service_started
     environment:
       PUBLIC_ALIAS_ORIGINS: "${PUBLIC_ALIAS_ORIGINS:-}"
+      BOOTSTRAP_NETWORK: "${BOOTSTRAP_NETWORK:?Set BOOTSTRAP_NETWORK to the trusted signup CIDR}"
       PUBLIC_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:8443
       NGINX_ENVSUBST_FILTER: "^PAITON_PROXY_SECONDS$"
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx/generated
@@ -102,8 +124,9 @@ services:
       - "8443:443"
     volumes:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/timeout.conf.template:/etc/nginx/templates/paiton-timeout.conf.template:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/certs:/etc/nginx/certs:ro
+      - webui-access:/etc/nginx/webui-access:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/nginx/certs:/etc/nginx/certs:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/15-alias-origins.sh:/docker-entrypoint.d/15-alias-origins.sh:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/security.conf.template:/etc/nginx/templates/security.conf.template:ro
     read_only: true
@@ -122,21 +145,25 @@ services:
       start_interval: 5s
 
   searxng:
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
     shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: searxng/searxng:${SEARXNG_VERSION:?Set SEARXNG_VERSION in .env (see .env.example)}
     container_name: searxng
     restart: unless-stopped
     networks:
-      - egress-net
-      - search-net
+      - search-outbound
+      - search-backend
     expose:
       - "8080"
     environment:
-      # Compose rejects an empty value; the installer generates a random secret.
+      # Configuration is read-only. The installer assigns the cache to the image user.
+      FORCE_OWNERSHIP: "false"
       SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env (see .env.example)}
     volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/searxng:/etc/searxng
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/searxng:/var/cache/searxng
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/searxng:/etc/searxng:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/data/searxng:/var/cache/searxng
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/healthz"]
       interval: 30s
@@ -147,6 +174,9 @@ services:
 
   # One process serializes all searches and owns persistent provider cooldowns.
   search-gateway:
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
     shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: python:3.14-alpine
     container_name: search-gateway
@@ -158,18 +188,16 @@ services:
         condition: service_healthy
     networks:
       - search-net
+      - search-backend
       - monitoring-net
     expose:
       - "8080"
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
-      SEARXNG_URL: http://searxng:8080
-      GATEWAY_CONFIG: /etc/search-gateway/settings.toml
-      GATEWAY_STATE: /state/providers.json
     volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/search-gateway:/etc/search-gateway:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/search-gateway:/state
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/search-gateway:/etc/search-gateway:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/data/search-gateway:/state
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -183,11 +211,15 @@ services:
 
   # Provision persistent user terminals on demand; only the orchestrator has Docker access.
   terminals:
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
     shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: ghcr.io/open-webui/terminals:${TERMINALS_VERSION:-latest}
     restart: unless-stopped
     networks:
       - terminal-net
+      - terminal-control
     expose:
       - "3000"
     environment:
@@ -196,6 +228,9 @@ services:
       TERMINALS_DOCKER_NETWORK: ai-stack-terminals
       TERMINALS_DOCKER_DATA_DIR: /app/data/terminals
       TERMINALS_DOCKER_HOST_DATA_DIR: ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env}/data/terminals/terminals
+      TERMINALS_IMAGE_PULL_POLICY: "Never"
+      TERMINALS_MAX_CPU: "2"
+      TERMINALS_MAX_MEMORY: "4Gi"
       TERMINALS_IDLE_TIMEOUT_MINUTES: "0"
       TERMINALS_ENABLE_UI: "false"
     volumes:
@@ -225,7 +260,7 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     networks: [browser-net, browser-outbound]
     volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/web-egress:/etc/web-egress:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/web-egress:/etc/web-egress:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; o=urllib.request.build_opener(urllib.request.ProxyHandler({})); assert o.open('http://127.0.0.1:3128/health', timeout=3).status == 200"]
       interval: 30s
@@ -248,7 +283,7 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
-      - seccomp=${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/playwright/seccomp.json
+      - seccomp=${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/playwright/seccomp.json
     pids_limit: ${PLAYWRIGHT_PIDS_LIMIT:-256}
     mem_limit: ${PLAYWRIGHT_MEMORY_LIMIT:-2g}
     cpus: ${PLAYWRIGHT_CPU_LIMIT:-2}
@@ -281,6 +316,8 @@ services:
     pull_policy: never
     container_name: openwebui
     shm_size: ${OPENWEBUI_SHM_SIZE:-2g}
+    init: true
+    stop_grace_period: 25s
     command: ["python", "/etc/openwebui/start.py"]
     restart: unless-stopped
     depends_on:
@@ -296,8 +333,7 @@ services:
         condition: service_started
     networks:
       - egress-net
-      - frontend-net
-      - terminal-net
+      - terminal-control
       - paiton-net
       - image-net
       - search-net
@@ -317,7 +353,14 @@ services:
       WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
       WHISPER_LANGUAGE: "${WHISPER_LANGUAGE-}"
       WHISPER_VAD_FILTER: "${WHISPER_VAD_FILTER:-true}"
-      WHISPER_MODEL_AUTO_UPDATE: "${WHISPER_MODEL_AUTO_UPDATE:-true}"
+      # Only the install-time cache preparation can fetch local model weights.
+      OFFLINE_MODE: "true"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      WHISPER_MODEL_AUTO_UPDATE: "false"
+      EMBEDDING_MODEL_AUTO_UPDATE: "false"
+      RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
+      RERANKING_MODEL_AUTO_UPDATE: "false"
       WHISPER_MODEL_DIR: /app/backend/data/cache/whisper/models
       ENABLE_BASE_MODELS_CACHE: ${ENABLE_BASE_MODELS_CACHE:-true}
       ENABLE_CONTEXT_COMPACTION: ${ENABLE_CONTEXT_COMPACTION:-true}
@@ -344,13 +387,13 @@ services:
       ENABLE_IMAGE_EDIT: ${ENABLE_IMAGE_EDIT:?Set ENABLE_IMAGE_EDIT}
       IMAGE_EDIT_ENGINE: openai
       IMAGE_EDIT_MODEL: paiton-qwen-${PAITON_PROFILE:?Set PAITON_PROFILE}
-      IMAGE_EDIT_SIZE: ${IMAGE_EDIT_SIZE:?Set IMAGE_EDIT_SIZE}
+      IMAGE_EDIT_SIZE: "1024x1024"
       IMAGES_EDIT_OPENAI_API_BASE_URL: http://paiton-images:8000/v1
       IMAGE_GENERATION_ENGINE: openai
       IMAGES_OPENAI_API_BASE_URL: http://paiton-images:8000/v1
       IMAGE_GENERATION_MODEL: paiton-qwen-${PAITON_PROFILE:?Set PAITON_PROFILE}
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:?Set ENABLE_SIGNUP in .env (see .env.example)}
-      DEFAULT_USER_ROLE: ${DEFAULT_USER_ROLE:?Set DEFAULT_USER_ROLE in .env (see .env.example)}
+      DEFAULT_USER_ROLE: ${DEFAULT_USER_ROLE:-pending}
       RAG_TOP_K: ${RAG_TOP_K:?Set RAG_TOP_K in .env (see .env.example)}
       ENABLE_RAG_HYBRID_SEARCH: ${ENABLE_RAG_HYBRID_SEARCH:?Set ENABLE_RAG_HYBRID_SEARCH in .env (see .env.example)}
       CHUNK_SIZE: ${CHUNK_SIZE:?Set CHUNK_SIZE in .env (see .env.example)}
@@ -364,8 +407,8 @@ services:
       SEARXNG_QUERY_URL: http://search-gateway:8080/search?q=<query>&format=json
       SEARXNG_LANGUAGE: de
       WEB_SEARCH_RESULT_COUNT: ${WEB_SEARCH_RESULT_COUNT:?Set WEB_SEARCH_RESULT_COUNT in .env (see .env.example)}
-      WEB_SEARCH_CONCURRENT_REQUESTS: ${WEB_SEARCH_CONCURRENT_REQUESTS:?Set WEB_SEARCH_CONCURRENT_REQUESTS in .env (see .env.example)}
-      WEB_LOADER_CONCURRENT_REQUESTS: ${WEB_LOADER_CONCURRENT_REQUESTS:?Set WEB_LOADER_CONCURRENT_REQUESTS in .env (see .env.example)}
+      WEB_SEARCH_CONCURRENT_REQUESTS: ${WEB_SEARCH_CONCURRENT_REQUESTS:-1}
+      WEB_LOADER_CONCURRENT_REQUESTS: ${WEB_LOADER_CONCURRENT_REQUESTS:-2}
       WEB_FETCH_MAX_CONTENT_LENGTH: "${WEB_FETCH_MAX_CONTENT_LENGTH:-50000}"
       WEB_LOADER_ENGINE: playwright
       PLAYWRIGHT_WS_URL: ws://playwright:3000/browser
@@ -373,21 +416,32 @@ services:
       ENABLE_RAG_LOCAL_WEB_FETCH: "false"
       ENABLE_WEB_LOADER_SSL_VERIFICATION: "true"
       # Browser traffic uses the server-side proxy. Client-side intercepted page
-      # requests use upstream SSRF checks; do not proxy model/Whisper downloads.
+      # requests use upstream SSRF checks.
       WEB_SEARCH_TRUST_ENV: "false"
     volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/openwebui:/etc/openwebui:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/openwebui:/app/backend/data
+      - webui-access:/run/webui-access
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/openwebui:/etc/openwebui:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/data/openwebui:/app/backend/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import json, urllib.request; assert json.load(urllib.request.urlopen('http://localhost:8080/health', timeout=5))['status'] is True"]
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, pathlib, urllib.request;
+          available = pathlib.Path('/run/webui-access/trusted').is_file();
+          raise SystemExit(0 if available and json.load(urllib.request.urlopen('http://localhost:8080/health', timeout=5))['status'] is True else 1)
       interval: 30s
       timeout: 10s
       retries: 10
-      # Allow time for database migration and the first embedding-model download.
-      start_period: ${OPENWEBUI_HEALTH_START_PERIOD:?Set OPENWEBUI_HEALTH_START_PERIOD in .env (see .env.example)}
+      # Allow time for database migrations and security verification.
+      start_period: ${OPENWEBUI_HEALTH_START_PERIOD:-15m}
       start_interval: 15s
 
   prometheus:
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
     shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: prom/prometheus:latest
     container_name: prometheus
@@ -401,9 +455,9 @@ services:
     secrets:
       - llama_cpp_api_key
     volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/prometheus:/prometheus
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/data/prometheus:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.retention.time=15d"
@@ -420,6 +474,9 @@ services:
       start_interval: 5s
 
   grafana:
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
     shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: grafana/grafana:latest
     container_name: grafana
@@ -446,9 +503,9 @@ services:
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
     volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/grafana:/var/lib/grafana
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/data/grafana:/var/lib/grafana
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ${AI_STACK_ROOT:?Run the installer to set AI_STACK_ROOT}/config/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
     read_only: true
     tmpfs:
       - /tmp

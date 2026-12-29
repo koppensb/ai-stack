@@ -84,11 +84,11 @@ class Server(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, path, handler):
+    def __init__(self, path, handler, *, slots):
         Path(path).unlink(missing_ok=True)
         # Bound outstanding inference requests independently of the socket backlog.
         # Health, model discovery and metrics do not consume these slots.
-        self.inference_slots = threading.BoundedSemaphore(self.request_queue_size)
+        self.inference_slots = threading.BoundedSemaphore(slots)
         super().__init__(path, handler)
         # Only the matching proxy mounts this socket volume, read-only.
         os.chmod(path, 0o666)

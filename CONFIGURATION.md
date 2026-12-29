@@ -13,16 +13,34 @@ previous environment, arguments, networks and image.
 | File | Responsibility |
 | --- | --- |
 | `docker-compose.yml` | Network membership, private model proxies, service credentials and mounts |
-| `scripts/configure_install.py` | Environment upgrades, key validation, aliases and certificate preparation |
+| `scripts/compose_settings.py` | Single-line dotenv input and Compose JSON resolution |
+| `scripts/configure_install.py` | Environment upgrades, key validation, signup network, aliases and certificate preparation |
+| `scripts/prepare_webui_models.py` | Install-time cache fill and networkless verification |
 | `scripts/prepare_paiton.py` | Pinned Muse launcher, Qwen image selection, downloads and generated worker definitions |
 | `scripts/lock_images.py` | Installed image lock and inventory |
-| `scripts/download_models.py --plan` | Offline preview of the Paiton models |
+| `scripts/download_models.py --plan` | Offline preview of Paiton models and WebUI cache requirements |
 | `config/openwebui/start.py` | Task prompts, terminal connection, compaction defaults and admin bootstrap |
 | `config/openwebui/apply_qwen_images.py` | Persisted image provider, task defaults and retired connections |
 | `config/openwebui/apply_security.py` | Model keys, managed endpoints, terminal group and signup |
 | `config/nginx/` | TLS gateway, streaming, origin checks and routing |
 | `config/search-gateway/settings.toml`, `config/searxng/settings.yml` | Provider budgets, queueing, caching and engines |
 | `config/prometheus/`, `config/grafana/provisioning/` | Scrape targets, alerts, datasource and Paiton dashboard |
+
+## Template and overrides
+
+`.env.example` lists 43 operator settings. The installer writes `AI_STACK_ROOT`,
+`ROCM_GFX_TARGETS` and `COMPOSE_FILE` from the deployment path, detected GPU
+and prepared files. Use `--trusted-network` or answer the first installer prompt
+for `BOOTSTRAP_NETWORK`. Deployment assignments must fit on one line. Both
+installation and GPU preparation read Compose-resolved JSON with a clean environment.
+
+Advanced settings default in Compose. Saved overrides for SHM sizes, WebUI
+health timing, cache, tool search, compaction, speech recognition, search and
+browser resources remain supported. Removing a setting from the template does
+not remove an existing override. The installer retires the fixed edit size and
+Whisper update switch unless another assignment references them. The default
+role stays pending during initial security setup. Persisted WebUI settings
+take precedence over many environment defaults after initialization.
 
 ## Paiton
 
@@ -37,10 +55,10 @@ previous environment, arguments, networks and image.
 | `PAITON_SHM_SIZE` | `16gb` | Private shared memory per GPU worker |
 | `PAITON_HANDOFF` | `sleep` | Try vLLM sleep and wake or select `restart` for process teardown |
 | `PAITON_FREE_MIB` | 29440 | Minimum free VRAM before GPU use, 25600 or more for turbo, 29440 or more for original, below 32768 |
-| `PAITON_START_SECONDS` | 900 | Readiness timeout for each native model launch |
-| `PAITON_DRAIN_SECONDS` | 1800 | Maximum time for Qwen to acquire the GPU while Big finishes work and releases it |
+| `PAITON_START_SECONDS` | 600 | Readiness timeout for each native model launch |
+| `PAITON_DRAIN_SECONDS` | 900 | Maximum time for Qwen to acquire the GPU while Big finishes work and releases it |
 | `PAITON_IMAGE_SECONDS` | 600 | Native HTTP socket timeout per image, including edits |
-| `IMAGE_SIZE`, `IMAGE_EDIT_SIZE` | `1024x1024` | Generation can also use `2048x2048` |
+| `IMAGE_SIZE` | `1024x1024` | Generation can also use `2048x2048`. Compose fixes editing at `1024x1024` |
 | `ENABLE_IMAGE_GENERATION`, `ENABLE_IMAGE_EDIT` | `true` | WebUI feature switches applied by the installer |
 
 The installer migrates saved Big parallelism and shared memory when the new keys
@@ -62,16 +80,22 @@ Only the base file, GPU override and image lock are needed by systemd.
 
 | Internal bridge | Members |
 | --- | --- |
-| `frontend-net` | NGINX, Open WebUI |
+| `terminal-control` | Open WebUI, Terminals orchestrator |
 | `paiton-net` | Big proxy, NGINX, Open WebUI |
 | `paiton-metrics-net` | Big proxy, Prometheus |
 | `image-net` | Image proxy, Open WebUI |
-| `search-net` | Open WebUI, search-gateway, SearXNG |
+| `search-net` | Open WebUI, search-gateway |
+| `search-backend` | search-gateway, SearXNG |
 | `monitoring-net` | NGINX, Grafana, Prometheus, search-gateway |
 | `browser-net` | Open WebUI, Playwright, web-egress |
 
-NGINX publishes 8080 and 8443 on `gateway-net`. Open WebUI and SearXNG share
-`egress-net`. The web egress proxy and terminals have separate outbound networks.
+NGINX publishes 8080 and 8443 on `gateway-net`. The HTTPS gateway reaches WebUI
+through `paiton-net`. WebUI uses `egress-net` and SearXNG uses `search-outbound`.
+The web egress proxy and user terminals have separate outbound networks.
+WebUI has no direct bridge to SearXNG or the user terminals. The migration
+replaces the former bundled direct SearXNG query URL with the gateway URL.
+Custom search endpoints remain untouched. All 14 gateway budget settings are
+required in `config/search-gateway/settings.toml`. Unknown settings fail startup.
 Neither GPU worker has a network interface beyond loopback. Each internal proxy
 mounts just one API socket volume read-only. Only the two workers share `paiton-gpu`.
 
@@ -98,8 +122,11 @@ one to eight images per batch. See [image usage](README.md#generate-and-edit-ima
    wake switches this supervisor to restarts. Both workers check free VRAM before
    using the GPU, including after a failed wake.
 3. Qwen starts once per batch. The supervisor stops its process group even on
-   failure and checks free VRAM. It retains intent across queued jobs so Big
-   wakes only after the queue empties. Disconnected clients leave the queue.
+   failure and checks free VRAM. If chats are waiting after two consecutive
+   batches, the next batch releases intent until Big admits the waiting requests
+   or they leave. Shared file locks track waiters and clear on process exit.
+   After admission, the normal drain protects active streams. Without chat
+   demand the queue continues in FIFO order. Disconnected clients leave the queue.
    An image already in progress may finish before cancellation takes effect.
 
 ### Request timeouts
@@ -111,13 +138,15 @@ and proxy values in `compose.gpu.yml`. All three NGINX services render
 
 | Budget | Calculation in seconds | Default |
 | --- | --- | ---: |
-| Image queue wait | Drain + start + 8 × per-image timeout + 120 for cleanup and overhead | 7620 |
-| Image proxy | Queue wait + one full batch budget + 60 | 15300 |
-| Big admission | Two batch budgets + two launches + 240 for wake and fallback | 17280 |
-| Big proxy | Admission + 3600 for native chat I/O + 60 | 20940 |
-| HTTPS gateway for WebUI and `/v1/` | Larger proxy budget + 60 | 21000 |
+| Batch | Drain + start + 8 × per-image timeout + 120 for cleanup | 6420 |
+| Chat resumption | Two launches + 240 for wake and fallback | 1440 |
+| Image queue wait | One batch + chat resumption | 7860 |
+| Image proxy | Two queue budgets + 60 | 15780 |
+| Big admission | Two batches + chat resumption | 14280 |
+| Big proxy | Admission + 3600 for native chat I/O + 60 | 17940 |
+| HTTPS gateway for WebUI and `/v1/` | Larger proxy budget + 60 | 18000 |
 
-Each supervisor accepts up to 64 outstanding inference requests including
+The chat supervisor admits 16 requests and the image supervisor eight, including
 queued jobs. Additional requests receive HTTP 429. Health checks, metrics
 and model discovery remain available. Queue, GPU acquisition and chat
 admission timeouts return HTTP 503. NGINX
@@ -302,11 +331,16 @@ also updates saved global defaults that reference the retired managed image pres
 Open WebUI uses its local Whisper engine (`AUDIO_STT_ENGINE` is an empty string)
 with `WHISPER_MODEL=small`, `WHISPER_COMPUTE_TYPE=int8`, automatic language
 detection (`WHISPER_LANGUAGE` empty), `WHISPER_VAD_FILTER=true` and
-`WHISPER_MODEL_AUTO_UPDATE=true`. Models are stored in
+`WHISPER_MODEL_AUTO_UPDATE=false`. Models are stored in
 `/app/backend/data/cache/whisper/models`, within the existing persistent
 Open WebUI data mount. The standard image runs this on the CPU; no separate
-Whisper service or ROCm image is added. Downloads/updates require network access
-unless Open WebUI's offline mode suppresses them.
+Whisper service or ROCm image is added. The installer prepares the selected
+Whisper model, the image's default embedding and auxiliary models, any image
+reranker and the default tokenizer in the persistent cache. A second container
+loads them without network access before the installer publishes a new lock.
+The WebUI service starts with offline mode and Hugging Face offline flags.
+Pre-stage any additional models chosen in saved admin settings. Missing models
+can cause startup or feature failures. Web search retains network access.
 
 Recreate Open WebUI after deploying the Compose/environment changes. The startup
 helper applies the persisted engine and local model once, including to existing
@@ -479,9 +513,24 @@ for WebUI and Big.
 | HTTPS gateway | 64 MiB | `NGINX_SHM_SIZE` |
 | SearXNG, search gateway, Terminals, web-egress, Prometheus and Grafana | 64 MiB each | `SUPPORT_SHM_SIZE` |
 
-Shared memory limits are ceilings. The stack no longer requests a blanket
-2 GiB soft memory reservation. Playwright and web-egress retain their hard
-memory and CPU limits. Check Big with simultaneous chat and background requests after upgrading.
+Shared memory limits are ceilings within each container's memory budget.
+The following defaults also limit CPU, memory and process counts.
+
+| Service | CPUs | Memory | PIDs |
+| --- | ---: | ---: | ---: |
+| HTTPS gateway | 2 | 1 GiB | 256 |
+| Each Paiton proxy | 1 | 512 MiB | 128 |
+| SearXNG | 2 | 2 GiB | 256 |
+| Search gateway | 1 | 512 MiB | 128 |
+| Playwright | 2 | 2 GiB | 256 |
+| Web egress proxy | 0.5 | 2 GiB | 64 |
+| Grafana and Terminals orchestrator, each | 1 | 1 GiB | 256 |
+| Prometheus | 2 | 2 GiB | 256 |
+| Per-user terminal, via the orchestrator | 2 | 4 GiB | Upstream default |
+
+Check actual usage under concurrent load. WebUI and the GPU workers have no
+new hard memory limits. The Paiton proxies run as nginx with no capabilities,
+a read-only root and bounded temporary filesystems for buffering and rendering.
 
 ## Per-user terminals
 

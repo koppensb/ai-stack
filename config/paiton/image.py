@@ -176,6 +176,6 @@ class Request(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with Server("/run/ai-api/api.sock", Request) as server:
+    with Server("/run/ai-api/api.sock", Request, slots=8) as server:
         server.queue = gpu.ImageQueue()
         server.serve_forever()

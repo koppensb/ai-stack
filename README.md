@@ -455,7 +455,8 @@ Stop any independent GPU tests before deployment.
 
 # Use the stack
 
-Open `https://HOST:8443/` and create the first administrator. Replace `HOST`
+From the trusted network selected at installation, open `https://HOST:8443/`
+and create the first administrator. A brief reload applies the security policy. Replace `HOST`
 with the configured name and trust the deployed certificate. The first admin
 owns the workspace presets. Approve other users and assign terminal access separately.
 
@@ -504,7 +505,7 @@ sizes unless the tool exposes an override.
 An image request pauses admission to Big while active replies finish. Big sleeps
 or stops, Qwen loads once for the batch, then the image process exits before
 the result is returned. Queued batches run in arrival order. Big resumes when the
-queue empties. Background tasks using Big can wait for this handoff. The
+queue empties or after two consecutive batches if chats are waiting. Background tasks using Big can wait for this handoff. The
 installer derives the
 [proxy and queue timeouts](CONFIGURATION.md#request-timeouts) from the configured
 launch, drain and per-image limits. Clients may time out sooner. Check the logs
@@ -569,13 +570,13 @@ remain. Runtime verification requires the deployment host.
 Open WebUI uses the internal endpoint
 `http://search-gateway:8080/search?q=<query>&format=json`. The bundled Python
 gateway schedules requests through SearXNG. SearXNG has outbound internet
-access through `egress-net` and shares the internal `search-net` with the gateway
-and Open WebUI. SearXNG has no published host port or NGINX route.
+access through `search-outbound` and shares `search-backend` only with the
+gateway. WebUI reaches the gateway through `search-net`. SearXNG has no published host port or NGINX route.
 JSON responses are enabled in
 `config/searxng/settings.yml`; the limiter is disabled for this internal service,
 so no Valkey service is needed. Do not expose it publicly with this configuration.
 Configuration and cache persist in `config/searxng/` and `data/searxng/`.
-The container manages ownership of these two directories at startup.
+Configuration is mounted read-only. The installer assigns the cache to the image user.
 
 The search profile explicitly retains ten engines from the upstream defaults:
 
@@ -686,8 +687,8 @@ adds the global queue and provider pacing across all users. The prompt is
 not a hard request cap: agentic tool calls may perform additional searches.
 These defaults reduce load but do not prevent upstream CAPTCHA or rate limits.
 
-When updating an existing deployment, set `WEB_SEARCH_RESULT_COUNT=5`,
-`WEB_SEARCH_CONCURRENT_REQUESTS=1` and `WEB_LOADER_CONCURRENT_REQUESTS=2` in its `.env`.
+Compose defaults to one search and two page loads per operation. Existing
+`WEB_SEARCH_CONCURRENT_REQUESTS` and `WEB_LOADER_CONCURRENT_REQUESTS` overrides survive.
 Run the updated installer with `--update-files` to apply the service changes.
 Check saved admin settings and verify the search path from the deployment directory.
 

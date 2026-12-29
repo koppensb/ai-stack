@@ -46,25 +46,30 @@ class Failure(Exception):
 
 @dataclass(frozen=True)
 class Config:
-    global_gap: float = 4
-    jitter: float = 2
-    provider_gap: float = 20
-    cooldown: float = 900
-    transient_cooldown: float = 60
-    max_cooldown: float = 21600
-    timeout: float = 12
-    request_budget: float = 40
-    attempts: int = 2
-    queue_size: int = 8
-    cache_size: int = 128
-    cache_ttl: float = 300
-    news_cache_ttl: float = 120
-    empty_cache_ttl: float = 30
+    global_gap: float
+    jitter: float
+    provider_gap: float
+    cooldown: float
+    transient_cooldown: float
+    max_cooldown: float
+    timeout: float
+    request_budget: float
+    attempts: int
+    queue_size: int
+    cache_size: int
+    cache_ttl: float
+    news_cache_ttl: float
+    empty_cache_ttl: float
 
     @classmethod
     def read(cls, path):
         with open(path, 'rb') as f:
-            c = cls(**tomllib.load(f))
+            values = tomllib.load(f)
+        required = set(cls.__annotations__)
+        if required != values.keys():
+            raise ValueError(f"Check search settings. Missing {sorted(required - values.keys())}, "
+                             f"unknown {sorted(values.keys() - required)}")
+        c = cls(**values)
         for name, value in vars(c).items():
             if type(value) not in (int, float) or not math.isfinite(value):
                 raise ValueError(f'Invalid numeric setting: {name}')

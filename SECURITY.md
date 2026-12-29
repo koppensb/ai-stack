@@ -2,8 +2,9 @@
 
 The stack assumes a trusted single Docker host and LAN/VPN clients. HTTPS does
 not make the host safe for unrestricted Internet exposure. Docker/host administrators
-remain trusted; internal service traffic uses HTTP. Certificate-directory ownership
-and permissions are deliberately unchanged by this update.
+remain trusted; internal service traffic uses HTTP. Managed runtime files and their
+parent directories belong to root. The installer protects the certificate
+directory with mode 0700. The private key remains mode 0600.
 
 ## Applying this update
 
@@ -48,8 +49,19 @@ access to existing members. Choose a different group name in that case.
 
 ## Registration and session lifetime
 
-Initial signup remains available for creating the first administrator. Once that
-administrator exists, the startup helper sets persisted signup to false.
+Set `BOOTSTRAP_NETWORK` to the smallest trusted IPv4 or IPv6 CIDR. A single
+workstation can use /32 or /128. The first client to create an account becomes
+administrator. Before that, NGINX permits WebUI access only from that CIDR.
+It uses the immediate peer address. Do not trust a shared proxy or NAT address
+that represents untrusted clients. Verify the observed source network on the host.
+
+On every launch, the WebUI wrapper clears access markers before starting the
+server. NGINX mounts their dedicated volume read-only. The health check accepts
+a verified first-signup state or completed security configuration. After signup
+the helper closes registration by default, checks provider and terminal settings
+and reloads WebUI if cached values changed. A failure keeps general WebUI access
+closed. During the reload, the browser may need a refresh. The bootstrap CIDR
+does not restrict Big or Grafana, and no longer restricts WebUI after setup.
 `CLOSE_SIGNUP_AFTER_BOOTSTRAP=false` deliberately disables this enforcement when
 an administrator wants to reopen enrollment. New users default to pending.
 The security migration sets JWT expiry to 4h once; later expiry edits are retained.
@@ -99,6 +111,13 @@ supplies controlled preflight headers; wildcard upstream CORS headers are hidden
 Origin remain allowed but must authenticate with the model API key. CORS is not
 an authentication mechanism.
 
+NGINX checks the requested hostname and Host header against the configured
+primary name and aliases on HTTP and HTTPS. Unknown names return 421.
+The access log contains just the method and normalized URI path. Avoid putting
+credentials in paths. All three proxies discard HTTP error messages because
+they can include the original request and query string. Process and startup
+diagnostics remain enabled. Upstream applications maintain their own logs.
+
 NGINX replaces client-supplied X-Forwarded-For with the immediate client IP. The
 current design assumes NGINX is the outermost proxy. If another trusted proxy is
 added, configure and validate its real-IP trust boundary explicitly.
@@ -136,8 +155,8 @@ Microphone use is allowed for the WebUI origin only; camera/geolocation stay den
 After an explicit install/update, `scripts/lock_images.py` records all installed
 image IDs in `compose.image-lock.json`, plus original references, available
 registry digests and the pinned Muse launcher commit in
-`image-inventory.json`. Neither file contains environment
-values or credentials. Installer runtime commands and systemd load the lock with
+`image-inventory.json`. The lock also overrides `TERMINALS_IMAGE` with the
+pre-pulled worker's repository digest. Neither file contains credentials. Installer runtime commands and systemd load the lock with
 pulling disabled. Manual commands must also include this override to use the lock:
 
 ```bash
@@ -178,7 +197,10 @@ host and both application images maintained through deliberate installer updates
 
 Before exposing the updated services, verify on the host:
 
-- `nginx -t` inside the recreated NGINX container and Compose health checks.
+- Run `nginx -t` in all three NGINX containers and check Compose health.
+- Verify a foreign Host returns 421 on both listeners. Before signup check
+  WebUI from inside and outside the trusted CIDR. Confirm the latter gets 403.
+  After signup verify login from both and confirm registration is closed.
 - Check that no image server is published and only the WebUI service shares
   the internal image proxy network.
 - `/v1/models` without/wrong API key is rejected by Paiton; a valid key works.

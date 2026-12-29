@@ -1,3 +1,17 @@
+# Check both request-target and raw Host, including absolute-form requests.
+map "host:$host" $host_allowed {
+    default 0;
+    include /etc/nginx/generated/hosts.map;
+}
+map "host:$http_host" $authority_allowed {
+    default 0;
+    include /etc/nginx/generated/authorities.map;
+}
+# Use the immediate client address. Never accept forwarded client IPs here.
+geo $webui_access {
+    default ready;
+    include /etc/nginx/generated/bootstrap.geo;
+}
 # Only echo the request Origin after matching the listener-specific allowlist.
 map $http_origin $api_origin_allowed {
     default 0;

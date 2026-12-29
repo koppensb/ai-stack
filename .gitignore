@@ -2,7 +2,7 @@
 .env
 .env.local
 .env.backup-*
-.env.install-tmp
+.env.install-*
 .env.*.local
 /config/llama-cpp/api-key.txt
 

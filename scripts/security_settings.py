@@ -35,7 +35,10 @@ def select_llama_key(saved, file_key):
     file_key = "" if is_placeholder(file_key) else file_key
     if saved and file_key and saved != file_key:
         raise ValueError(".env and api-key.txt contain different keys; synchronize them first")
-    return strong_secret("LLAMA_CPP_API_KEY", saved or file_key or secrets.token_hex(32))
+    key = strong_secret("LLAMA_CPP_API_KEY", saved or file_key or secrets.token_hex(32))
+    if ";" in key or not key.isascii() or not key.isprintable() or key.strip() != key:
+        raise ValueError("LLAMA_CPP_API_KEY must be printable ASCII without semicolons or surrounding whitespace")
+    return key
 
 
 def grafana_key(root, configured):

@@ -18,7 +18,16 @@ read -r -p 'Reviewed Paiton commit: ' PAITON_REF
 sudo bash install_ai_stack.sh --host 192.168.1.50 --paiton turbo --paiton-ref "$PAITON_REF"
 ```
 
-Replace the IP with your primary name or address. For an existing installation,
+Replace the IP with your primary name or address. On the first run without a
+saved network the installer asks for one trusted CIDR for initial WebUI access.
+Use the address the gateway sees, for example `--trusted-network 192.168.1.25/32`
+for one workstation or `--trusted-network 192.168.1.0/24` for a trusted subnet.
+IPv6 CIDRs are accepted. Host bits and /0 are rejected. Unattended installs
+and upgrades need this option unless `BOOTSTRAP_NETWORK` is saved in `.env`.
+The network restriction ends after verified administrator setup. Keep the
+host firewall restricted to your LAN or VPN.
+
+For an existing installation,
 back up `/opt/ai-stack`, including `.env`, keys, certificates, databases and
 the generated Compose files. Schedule downtime and let current jobs finish.
 If the deployment already has your tested Paiton commit and profile, run
@@ -82,7 +91,8 @@ supports hybrid TLS 1.3 key exchange. See [SECURITY.md](SECURITY.md) for handsha
 2. Fetch the pinned launcher into a temporary directory. Prepare Muse weights and
    the Qwen Image cache with the optional HF token. Inspect the offline launcher
    plan and create `compose.gpu.yml` for two isolated AMD workers.
-3. Build Open WebUI and its matching Playwright browser. Pull the supporting images.
+3. Build WebUI and prepare its persistent model and tokenizer caches. Verify
+   the caches without a network, build the matching browser and pull supporting images.
 4. Verify browser isolation and run a PyTorch kernel in each GPU image. Record
    installed image identities. Normal boots use local images.
 5. Unless `--no-start` is set, recreate the stack, wait for health checks, test
@@ -267,8 +277,12 @@ the GPU override with the [request timeouts](CONFIGURATION.md#request-timeouts)
 and recreates the containers. Keep the new proxy template and generated worker
 settings together. A restart alone cannot apply the changes.
 
-The installer updates the previous `2g` NGINX and supporting-service shared
-memory defaults to `64m`. Custom sizes survive. After transferring legacy
+The installer preserves all saved shared memory limits and timeout values,
+including previous defaults. For the new time budgets, set `PAITON_START_SECONDS=600`
+and `PAITON_DRAIN_SECONDS=900` in the deployed `.env` before updating. Keep
+each dotenv assignment on one line. Managed files and directories are owned
+by root, including files retained during a rerun. The certificate directory
+uses mode 0700. Review external certificate renewal permissions. After transferring legacy
 router settings it removes obsolete CPU router, Big, ComfyUI, video and VRAM
 options from the deployed `.env`. It preserves
 credentials, unknown settings and variables referenced by other assignments.
@@ -304,7 +318,7 @@ parameters and image switches from the deployed environment. A WebUI restart ref
   and secrets may affect them. Container recreation is deferred to a later run.
 - `--wait 3600` overrides the service readiness timeout in seconds. By default
   the installer allows two Paiton launches plus 300 seconds, with a minimum
-  of 1800 seconds (2100 seconds with the bundled settings).
+  of 1800 seconds (also the bundled default).
 
 Example upgrade:
 
@@ -323,12 +337,21 @@ Check the offline plan from the source directory without starting Docker.
 python3 scripts/download_models.py --plan --paiton turbo
 ```
 
-The plan lists Big and the chosen Qwen Image profile. The installer uses
-`prepare_paiton.py` to download both models before startup. A failed
+The plan lists Big, the chosen Qwen Image profile and WebUI cache requirements.
+The installer uses `prepare_paiton.py` for both GPU models and
+`prepare_webui_models.py` for the WebUI cache before startup. A failed
 installation has no automatic rollback. Fix the issue and rerun with the
 same source and settings. Do not start a partially prepared deployment.
 
 ## Open Terminal
+
+Before upgrading from Terminals 0.3.x or earlier to 0.4.x, follow the
+[upstream manual migration](https://github.com/open-webui/terminals/blob/main/CHANGELOG.md).
+Back up both databases and workspaces first. The installer does not convert
+populated legacy Terminals databases. Pin compatible tested versions before
+updating. The image lock records the default workspace image by registry digest.
+The orchestrator requests no runtime pulls. Pre-pull custom template images
+and check limits on newly created workspaces before relying on them.
 
 Open WebUI connects to `http://terminals:3000` as a machine orchestrator.
 The stack provisions a user-scoped template named **Open Terminal** and assigns

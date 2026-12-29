@@ -50,6 +50,18 @@ def main():
             inventory[name]['requested_image'] = metadata['ai-stack.paiton.image']
             if 'ai-stack.paiton.ref' in metadata:
                 inventory[name]['launcher_commit'] = metadata['ai-stack.paiton.ref']
+    # Terminals starts its own containers outside Compose. Pin the pre-pulled
+    # worker by repository digest, which remains a valid Docker image reference.
+    worker = config["services"]["terminals"]["environment"]["TERMINALS_IMAGE"]
+    info = json.loads(subprocess.check_output(["docker", "image", "inspect", worker], env=env))[0]
+    repository = worker.rsplit(":", 1)[0]
+    digest = next((item for item in info.get("RepoDigests") or []
+                   if item.startswith(repository + "@sha256:")), None)
+    if not digest:
+        raise RuntimeError("The pre-pulled Open Terminal worker has no matching registry digest")
+    services["terminals"]["environment"] = {"TERMINALS_IMAGE": digest}
+    inventory["open-terminal"] = {"requested_image": worker, "image_id": info["Id"],
+                                  "repo_digests": [digest]}
     write_json(root/'compose.image-lock.json', {'services': services})
     write_json(root/'image-inventory.json', inventory)
     print('Installed image identities locked; inventory contains no environment or credentials.')

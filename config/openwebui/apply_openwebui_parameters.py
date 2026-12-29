@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import inspect
 import os
+from pathlib import Path
 import time
 import urllib.request
 import sys
@@ -803,6 +804,10 @@ def backend_ready():
         return response.status == 200
 
 
+ACCESS = Path("/run/webui-access")
+RELOAD_SECURITY = 75
+
+
 async def bootstrap_from_backend():
     # Import only after the web service has initialized its database/migrations.
     from open_webui.models.config import Config
@@ -810,7 +815,27 @@ async def bootstrap_from_backend():
     from open_webui.models.users import Users
     from open_webui.models.groups import Groups, GroupForm
     from apply_security import apply_security
-    await apply_security(Config, Users, Groups, GroupForm)
+    if (ACCESS / "ready").exists():
+        return await bootstrap_once(Models, Users, ModelForm, Config)
+    trusted = ACCESS / "trusted"
+    try:
+        if await Users.get_first_user() is not None:
+            trusted.unlink(missing_ok=True)
+        changed = await apply_security(Config, Users, Groups, GroupForm)
+    except Exception:
+        # A partial write may already require reloading the server's cached settings.
+        trusted.unlink(missing_ok=True)
+        (ACCESS / "reload").touch()
+        raise
+    if changed is None:
+        # A healthy first install can wait indefinitely for the administrator.
+        # Only the trusted CIDR may reach WebUI in this state.
+        trusted.touch()
+        return False
+    if changed or (ACCESS / "reload").exists():
+        raise SystemExit(RELOAD_SECURITY)
+    trusted.touch()
+    (ACCESS / "ready").touch()
     return await bootstrap_once(Models, Users, ModelForm, Config)
 
 
@@ -827,7 +852,7 @@ async def wait_for_admin(ready=backend_ready, apply=bootstrap_from_backend,
             # or lose the pending setup. Avoid flooding the container logs.
             now = time.monotonic()
             if now - last_error_at >= 60:
-                print(f"Model preset setup pending ({type(error).__name__}); retrying.",
+                print(f"WebUI security or preset setup pending ({type(error).__name__}). Check provider and terminal settings. Retrying.",
                       file=sys.stderr, flush=True)
                 last_error_at = now
         await sleep(5)

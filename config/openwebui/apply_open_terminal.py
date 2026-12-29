@@ -112,10 +112,13 @@ async def connection_settings(config, grants):
 
 async def save_connection(config, grants):
     settings = await connection_settings(config, grants)
-    await config.upsert(settings)
+    changed = {key: value for key, value in settings.items() if await config.get(key) != value}
+    if changed:
+        await config.upsert(changed)
     for key, value in settings.items():
         if await config.get(key) != value:
             raise RuntimeError(f"Failed to save {key}; terminal setup is safe to retry.")
+    return bool(changed)
 
 
 async def main():

@@ -8,6 +8,8 @@ import shlex
 import subprocess
 import tempfile
 
+from compose_settings import read_settings
+
 REPO = "https://github.com/Eliovp-BV/paiton-vllm-plugin.git"
 QWEN = "ghcr.io/eliovp/paiton-vllm-plugin:qwen-image21-mxfp4-rdna4-v1.1.0"
 ENV = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/root")}
@@ -51,7 +53,7 @@ def validate(values):
         raise ValueError(f"PAITON_CONTEXT must be 1..{limit}")
     if values["ROCM_GFX_TARGETS"] != "gfx1201":
         raise ValueError("Paiton requires one R9700 (gfx1201)")
-    if values["IMAGE_SIZE"] not in ("1024x1024", "2048x2048") or values["IMAGE_EDIT_SIZE"] != "1024x1024":
+    if values["IMAGE_SIZE"] not in ("1024x1024", "2048x2048") or values.get("IMAGE_EDIT_SIZE", "1024x1024") != "1024x1024":
         raise ValueError("Paiton requires 1024x1024 or 2048x2048 generation and 1024x1024 edits")
 
 
@@ -157,9 +159,12 @@ def configure_timeouts(services, values):
     per_image = int(values["PAITON_IMAGE_SECONDS"])
     # Include upload parsing, VRAM checks, process teardown and scheduling slack.
     batch = drain + start + MAX_IMAGES * per_image + 120
-    image_wait = 2 * batch
     # A failed sleep-enabled launch can require a second launch without sleep.
-    chat_wait = image_wait + 2 * start + 240
+    # An image may queue behind a yield and itself need to yield to Big.
+    resume = 2 * start + 240
+    queue = batch + resume
+    image_wait = 2 * queue
+    chat_wait = 2 * batch + resume
     chat_proxy = chat_wait + CHAT_IDLE_SECONDS + 60
     image_proxy = image_wait + 60
     services["paiton-chat"]["environment"].update(
@@ -168,7 +173,7 @@ def configure_timeouts(services, values):
     services["paiton-image"]["environment"].update(
         PAITON_START_SECONDS=str(start), PAITON_DRAIN_SECONDS=str(drain),
         PAITON_IMAGE_SECONDS=str(per_image), PAITON_MAX_IMAGES=str(MAX_IMAGES),
-        PAITON_QUEUE_SECONDS=str(batch))
+        PAITON_QUEUE_SECONDS=str(queue), PAITON_RESUME_SECONDS=str(resume))
     for name, seconds in (("paiton", chat_proxy), ("paiton-images", image_proxy),
                           ("nginx", max(chat_proxy, image_proxy) + 60)):
         services[name]["environment"] = {"PAITON_PROXY_SECONDS": str(seconds)}
@@ -216,9 +221,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     root = parser.parse_args().root.resolve()
-    data = output("docker", "compose", "--env-file", str(root / ".env"), "-f",
-                  str(root / "docker-compose.yml"), "config", "--environment")
-    values = dict(line.split("=", 1) for line in data.splitlines() if "=" in line)
+    values = read_settings(root / ".env")
     override = prepare(root, values)
     with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as file:
         file.write(override)

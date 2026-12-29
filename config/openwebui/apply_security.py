@@ -77,7 +77,12 @@ async def connection_settings(config):
 
 
 async def apply_security(config, users, groups, group_form):
+    """Return None while awaiting signup, otherwise whether cached settings changed."""
     updates = await connection_settings(config)
+    # The former direct SearXNG URL no longer has a network path from WebUI.
+    search_key = "web.search.searxng_query_url"
+    if await config.get(search_key) == "http://searxng:8080/search?q=<query>&format=json":
+        updates[search_key] = os.environ["SEARXNG_QUERY_URL"]
     owner = await users.get_first_user()
     if owner is not None:
         if owner.role != "admin":
@@ -87,13 +92,20 @@ async def apply_security(config, users, groups, group_form):
         if not await config.get(SECURITY_KEY):
             updates["auth.jwt_expiry"] = os.environ.get("JWT_EXPIRES_IN", "4h")
             updates["ui.default_user_role"] = "pending"
-    await config.upsert(updates)
+    changes = {key: value for key, value in updates.items() if await config.get(key) != value}
+    if changes:
+        await config.upsert(changes)
     for key, value in updates.items():
         if await config.get(key) != value:
             raise RuntimeError(f"Failed to save security setting {key}; safe to retry")
     if owner is not None:
-        await config.upsert({SECURITY_KEY: True})
-        # Signup and provider security must also take effect if Terminals is offline.
+        # Verify the terminal policy before recording a successful migration.
         from apply_open_terminal import save_connection
         grants = await terminal_grants(groups, group_form, owner.id)
-        await save_connection(config, grants)
+        terminal_changed = await save_connection(config, grants)
+        if not await config.get(SECURITY_KEY):
+            await config.upsert({SECURITY_KEY: True})
+            if not await config.get(SECURITY_KEY):
+                raise RuntimeError("Could not verify security migration completion")
+        return bool(changes) or terminal_changed
+    return None

@@ -18,7 +18,7 @@ use_default_settings:
 server:
   # Required SEARXNG_SECRET is supplied by Compose; installer generates it.
   secret_key: ""
-  # Requests arrive from internal Open WebUI; no public search endpoint is exposed.
+  # Requests arrive from the internal search gateway; no public search endpoint is exposed.
   # Revisit rate limiting if this service is exposed directly to other clients.
   limiter: false
   public_instance: false
@@ -46,7 +46,7 @@ outgoing:
   # Keep upstream error-suspension settings.
 
 engines:
-  # Normal queries use these four sources; retain equal default ranking weights.
+  # The gateway rotates three general providers and selects Wikipedia explicitly.
   - name: brave
     disabled: false
     categories: [general, web]

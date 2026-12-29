@@ -36,7 +36,7 @@ class Scheduler:
 
     @contextlib.contextmanager
     def chat(self, connection):
-        with self.condition:
+        with self.condition, gpu.waiting_chat():
             deadline = time.monotonic() + self.wait_seconds
             self.waiting += 1
             try:
@@ -254,7 +254,7 @@ if __name__ == "__main__":
     key = Path("/run/secrets/llama_cpp_api_key").read_bytes().strip()
     if not key:
         raise SystemExit("Missing Big API key")
-    with Server("/run/ai-api/api.sock", Handler) as server:
+    with Server("/run/ai-api/api.sock", Handler, slots=16) as server:
         server.auth = b"Bearer " + key
         server.scheduler = Scheduler()
         threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -1,4 +1,5 @@
 import datetime, getpass, ipaddress, os, pathlib, re, secrets, shutil, subprocess, tempfile, warnings
+from compose_settings import read_settings
 from prepare_paiton import validate as validate_paiton
 from security_settings import is_placeholder, select_llama_key, strong_secret, grafana_key
 
@@ -6,10 +7,36 @@ root = pathlib.Path('/opt/ai-stack')
 source = pathlib.Path(os.environ['AI_INSTALL_SOURCE'])
 path = root / '.env'
 original = path.read_text()
-# A minimal Compose document resolves .env syntax without evaluating required
-# service variables before empty/example credentials have been generated.
-result = subprocess.run(['docker', 'compose', '--env-file', str(source/'.env.example'), '--env-file', str(path), '-f', '-', 'config', '--environment'], input='services:\n  bootstrap:\n    image: busybox\n', env={'PATH': os.environ['PATH'], 'HOME': '/root'}, text=True, stdout=subprocess.PIPE, check=True).stdout
-values = dict(line.split('=', 1) for line in result.splitlines() if '=' in line)
+values = read_settings(source/'.env.example', path)
+
+
+def trusted_network():
+    value = os.environ.get("AI_INSTALL_TRUSTED_NETWORK") or values.get("BOOTSTRAP_NETWORK")
+    if not value and os.environ.get("AI_INSTALL_NON_INTERACTIVE") != "1":
+        try:
+            with open("/dev/tty", "w") as out, open("/dev/tty") as terminal:
+                print("Trusted network for first WebUI signup (CIDR, e.g. 192.168.1.0/24): ",
+                      end="", flush=True, file=out)
+                value = terminal.readline().strip()
+        except OSError:
+            pass
+    try:
+        if not value or "/" not in value or "%" in value:
+            raise ValueError
+        network = ipaddress.ip_network(value, strict=True)
+        if not network.prefixlen or network.is_multicast or network.is_unspecified:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("Set --trusted-network to one IPv4 or IPv6 network with a nonzero CIDR prefix.")
+    return str(network)
+
+
+network = trusted_network()
+for setting in ("ENABLE_SIGNUP", "CLOSE_SIGNUP_AFTER_BOOTSTRAP"):
+    if values[setting].lower() not in ("true", "false"):
+        raise SystemExit(f"{setting} must be true or false.")
+if not values["OPEN_TERMINAL_ACCESS_GROUP"].strip():
+    raise SystemExit("OPEN_TERMINAL_ACCESS_GROUP must not be empty.")
 
 
 def host_san(name):
@@ -120,13 +147,8 @@ for new_name, old_name in (
 ):
     if new_name not in present_names and old_name in values:
         updates[new_name] = values[old_name]
-# Upgrade only former bundled limits. Preserve operator-specific sizes.
-for name, previous, current in (
-    ('PLAYWRIGHT_SHM_SIZE', '512m', '2g'), ('OPENWEBUI_SHM_SIZE', '256m', '2g'),
-    ('NGINX_SHM_SIZE', '2g', '64m'), ('SUPPORT_SHM_SIZE', '2g', '64m'),
-):
-    if values.get(name) == previous:
-        updates[name] = current
+# A saved size may be an intentional override, even when it matches an old default.
+updates["BOOTSTRAP_NETWORK"] = network
 updates.update({'PAITON_PROFILE': profile, 'PAITON_REF': revision})
 if values.get("COMPOSE_FILE", "") not in ("", "docker-compose.yml", "docker-compose.yml:compose.gpu.yml"):
     raise SystemExit("Review custom COMPOSE_FILE before installing Paiton.")
@@ -181,6 +203,9 @@ for name in ('TASK_MODEL', 'TASK_MODEL_EXTERNAL', 'SYSTEM_MODEL', 'SYSTEM_MODEL_
         retired_keys.add(name)
 if values.get('COMFYUI_URL') == 'http://comfyui:8188':
     retired_keys.add('COMFYUI_URL')
+# Keep optional overrides and credentials. Remove obsolete switches only when
+# their behavior is fixed by the offline or image API contract.
+retired_keys.update({"WHISPER_MODEL_AUTO_UPDATE", "IMAGE_EDIT_SIZE"})
 retired_keys.difference_update(re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', original))
 lines, seen = [], set()
 for line in original.splitlines():
@@ -204,15 +229,22 @@ if updated != original:
     with path.open('rb') as current, os.fdopen(os.open(
             backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as saved:
         shutil.copyfileobj(current, saved)
-    temporary = path.with_name('.env.install-tmp')
-    temporary.touch(mode=0o600); temporary.write_text(updated); temporary.chmod(0o600)
-    temporary.replace(path)
+    with tempfile.NamedTemporaryFile(mode="w", dir=root, prefix=".env.install-", delete=False) as staging:
+        staging.write(updated)
+    temporary = pathlib.Path(staging.name)
+    try:
+        # Validate quoting and any retained references before publishing new secrets.
+        resolved = read_settings(temporary)
+        if any(resolved.get(name) != value for name, value in updates.items()):
+            raise SystemExit("Deployment settings changed during Compose serialization. Review dotenv quoting.")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 path.chmod(0o600)
 secret.parent.mkdir(parents=True, exist_ok=True)
 if not secret.exists() or old_key != key:
     secret.touch(mode=0o600); secret.chmod(0o600); secret.write_text(key + '\n')
-certdir.mkdir(parents=True, exist_ok=True)
-certdir.chmod(0o1777)
+certdir.mkdir(mode=0o700, parents=True, exist_ok=True)
 if not crt.exists():
     all_sans = ','.join(dict.fromkeys([*sans.values(), 'DNS:localhost', 'IP:127.0.0.1']))
     # Publish only after OpenSSL has generated both files. DNS SANs can exceed the CN length limit.
