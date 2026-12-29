@@ -214,6 +214,14 @@ workflow. Seed widgets randomize by default; retain a seed for comparisons.
 
 ### Grafana dashboard JSON
 
+Compose mounts the provider file `dashboards.yml` and the dashboard JSON
+directory separately, both read-only. Grafana scans `files/stack/` for the
+standard dashboards and, when enabled, `files/paiton.json` for Paiton.
+These are sibling mounts so Docker can create either mountpoint without
+writing into the other bind. Mount any additional provider YAML files
+explicitly. Recreate Grafana after changing the mounts. The existing
+`compose.gpu.yml` and image lock remain compatible with this layout.
+
 Grafana provisions [pecastro’s llama.cpp Monitoring dashboard](https://github.com/pecastro/grafana-dashboards/blob/1ef8b9424a37bcb69f82a48eb87d789e3c4a3678/prometheus/llamacpp-monitoring.json)
 from `config/grafana/provisioning/dashboards/files/llamacpp-monitoring.json` with UID `llamacpp-monitoring`. The JSON is adapted from the linked revision
 and uses its Prometheus datasource variable. Prometheus discovers loaded models

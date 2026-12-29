@@ -707,7 +707,10 @@ services:
     volumes:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/grafana:/var/lib/grafana
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      # The optional Paiton override mounts files/paiton.json. Keep its parent
+      # outside read-only binds so Docker can create the mountpoint at startup.
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/grafana/provisioning/dashboards/files:/etc/grafana/provisioning/dashboards/files/stack:ro
     read_only: true
     tmpfs:
       - /tmp
