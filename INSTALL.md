@@ -3,7 +3,7 @@
 Use Ubuntu amd64 with systemd, one Radeon AI PRO R9700 (gfx1201, 32 GiB),
 a working driver and `rocminfo`. The optional driver bootstrap below has its
 own Ubuntu and kernel requirements. Prepare Internet access and disk space
-for both Paiton caches, the Small model, containers, builds and backups.
+for both Paiton caches, containers, builds and backups.
 
 ## Install or upgrade
 
@@ -30,7 +30,7 @@ sudo bash install_ai_stack.sh --update-files
 Otherwise pass `--paiton-ref "$PAITON_REF"` as well. Choose `--paiton original`
 for the original image model or `--paiton turbo` for the faster profile.
 Fresh installations and former `off` or `chat` profiles use `turbo` by default.
-Small now always runs on CPU. Existing chat clients retain `Big`, `/v1` and
+Existing chat clients retain `Big`, `/v1` and
 the deployed model key. Retire any firewall rule for the former port 8444.
 
 `--update-files` saves changed and retired managed files in
@@ -41,6 +41,13 @@ credentials, unrelated containers and Docker images are retained. The installer
 does not reclaim their disk space. Open WebUI migrates managed connections and
 the retired video integration. Review any custom integrations that pointed at a
 retired service. See [CONFIGURATION.md](CONFIGURATION.md).
+
+The upgrade retires the Small CPU service, its build override and its WebUI
+connection. Keep `data/llama-cpp` if you want to retain the old weights. The
+installer leaves this directory untouched. WebUI uses **Current Model** for
+background tasks. The migration clears saved task and summary model selections
+once, including custom selections. Personal chat defaults and custom presets
+that refer to Small need a new model.
 
 After the update, refresh Open WebUI and start a new **Allround** chat to test
 image creation, a reference edit and a text follow-up. The startup migration
@@ -75,10 +82,9 @@ supports hybrid TLS 1.3 key exchange. See [SECURITY.md](SECURITY.md) for handsha
 2. Fetch the pinned launcher into a temporary directory. Prepare Muse weights and
    the Qwen Image cache with the optional HF token. Inspect the offline launcher
    plan and create `compose.gpu.yml` for two isolated AMD workers.
-3. Resolve the Small source commit into `compose.install.yml`. Build Small,
-   Open WebUI and its matching Playwright browser. Pull the supporting images.
+3. Build Open WebUI and its matching Playwright browser. Pull the supporting images.
 4. Verify browser isolation and run a PyTorch kernel in each GPU image. Record
-   installed image identities and prefetch Small. Normal boots use local images.
+   installed image identities. Normal boots use local images.
 5. Unless `--no-start` is set, recreate the stack, wait for health checks, test
    NGINX and image model discovery, migrate WebUI settings, restart WebUI,
    validate Prometheus and enable `ai-stack.service`.
@@ -256,15 +262,15 @@ the installer's configuration. Existing target TLS certificates are retained;
 source certificates are not imported. Replace deployed certificates separately
 when changing the hostname.
 
-For this upgrade, run the source installer with `--update-files`. It rebuilds
-Small, prepares the GPU override with the [request timeouts](CONFIGURATION.md#request-timeouts)
+For this upgrade, run the source installer with `--update-files`. It prepares
+the GPU override with the [request timeouts](CONFIGURATION.md#request-timeouts)
 and recreates the containers. Keep the new proxy template and generated worker
 settings together. A restart alone cannot apply the changes.
 
 The installer updates the previous `2g` NGINX and supporting-service shared
-memory defaults to `64m` and Small's `16gb` to `256m`. Other custom sizes
-survive. After transferring legacy router settings it removes obsolete Big,
-ComfyUI, video and VRAM options from the deployed `.env`. It preserves
+memory defaults to `64m`. Custom sizes survive. After transferring legacy
+router settings it removes obsolete CPU router, Big, ComfyUI, video and VRAM
+options from the deployed `.env`. It preserves
 credentials, unknown settings and variables referenced by other assignments.
 The original file is backed up with mode 0600 before replacement.
 
@@ -275,8 +281,8 @@ this default to an existing installation, run the updated installer with
 rewrite task and clears only the previous bundled template. Later changes
 under the admin image settings' Legacy section are preserved.
 
-The installer reapplies the managed image provider, task defaults and image
-switches from the deployed environment. A WebUI restart refreshes cached values.
+The installer reapplies the managed image provider, task templates, output
+parameters and image switches from the deployed environment. A WebUI restart refreshes cached values.
 
 ## Options, updates and retries
 
@@ -292,10 +298,6 @@ switches from the deployed environment. A WebUI restart refreshes cached values.
   cause an early error so an upgrade cannot silently retain stale configuration.
 - `--gfx gfx1201`: choose a GPU target detected by `rocminfo`; required when
   multiple different GPU types are detected.
-- `--llama-ref COMMIT_OR_TAG`: select the upstream llama.cpp revision for Small.
-  The installer retains the saved revision by default (initial value `master`).
-  The revision must support `llama download`, MTP downloads and the configured
-  model architectures.
 - `--no-start`: configure, build, pull and download, without starting the service
   stack or enabling new autostart. Temporary downloader containers still run.
   GPU test containers also run. This is not a dry run. Existing running services are not stopped; changed files
@@ -321,9 +323,8 @@ Check the offline plan from the source directory without starting Docker.
 python3 scripts/download_models.py --plan --paiton turbo
 ```
 
-The plan lists the chosen image profile and Small preset. The installer calls
-`prepare_paiton.py` for GPU downloads. Running `download_models.py` without
-`--plan` only prefetches Small using the prepared deployment. A failed
+The plan lists Big and the chosen Qwen Image profile. The installer uses
+`prepare_paiton.py` to download both models before startup. A failed
 installation has no automatic rollback. Fix the issue and rerun with the
 same source and settings. Do not start a partially prepared deployment.
 

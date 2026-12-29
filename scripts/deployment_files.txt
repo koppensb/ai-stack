@@ -6,7 +6,6 @@ config/playwright/server.json
 config/playwright/healthcheck.py
 config/playwright/seccomp.json
 config/web-egress/proxy.py
-config/llama-cpp-small/models.ini
 config/nginx/nginx.conf
 config/nginx/15-alias-origins.sh
 config/nginx/security.conf.template
@@ -31,5 +30,4 @@ config/paiton/image.py
 config/paiton/proxy.conf
 config/paiton/timeout.conf.template
 config/paiton/health.py
-llama_cpp_cpu.dockerfile
 config/grafana/provisioning/dashboards/files/paiton.json

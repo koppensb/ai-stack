@@ -206,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.send(400, {"error": {"message": "Expected JSON for model Big (max 64 MiB)"}})
         body["model"] = "glimmer"
-        # WebUI's managed presets send llama.cpp's cache flag. Muse manages
+        # Older clients may still send llama.cpp's cache flag. Muse manages
         # prefix caching server-side and its drafter rejects even zero min_p.
         body.pop("cache_prompt", None)
         if body.get("min_p") == 0:

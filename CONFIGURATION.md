@@ -12,12 +12,11 @@ previous environment, arguments, networks and image.
 
 | File | Responsibility |
 | --- | --- |
-| `docker-compose.yml` | Network membership, private model proxies, CPU router, service credentials and mounts |
+| `docker-compose.yml` | Network membership, private model proxies, service credentials and mounts |
 | `scripts/configure_install.py` | Environment upgrades, key validation, aliases and certificate preparation |
 | `scripts/prepare_paiton.py` | Pinned Muse launcher, Qwen image selection, downloads and generated worker definitions |
-| `scripts/lock_images.py` | Small source pin, installed image lock and inventory |
-| `config/llama-cpp-small/models.ini` | Small model ID, Hugging Face repository, file and MTP settings |
-| `llama_cpp_cpu.dockerfile`, `scripts/download_models.py` | Small build and model prefetch |
+| `scripts/lock_images.py` | Installed image lock and inventory |
+| `scripts/download_models.py --plan` | Offline preview of the Paiton models |
 | `config/openwebui/start.py` | Task prompts, terminal connection, compaction defaults and admin bootstrap |
 | `config/openwebui/apply_qwen_images.py` | Persisted image provider, task defaults and retired connections |
 | `config/openwebui/apply_security.py` | Model keys, managed endpoints, terminal group and signup |
@@ -25,7 +24,7 @@ previous environment, arguments, networks and image.
 | `config/search-gateway/settings.toml`, `config/searxng/settings.yml` | Provider budgets, queueing, caching and engines |
 | `config/prometheus/`, `config/grafana/provisioning/` | Scrape targets, alerts, datasource and Paiton dashboard |
 
-## Paiton and Small
+## Paiton
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -47,13 +46,7 @@ previous environment, arguments, networks and image.
 The installer migrates saved Big parallelism and shared memory when the new keys
 are absent. The public model ID stays `Big` and the worker translates it to
 `glimmer`. The API key retains its deployment name `LLAMA_CPP_API_KEY` and path
-`config/llama-cpp/api-key.txt`. Small alone uses `LLAMA_CPP_REF` and
-`LLAMA_CPP_SMALL_*`. Its CPU image uses native host instructions. Rebuild if
-the VM's CPU features change. The runtime stage copies the server, downloader
-and shared libraries from the build. Small retains its writable cache in
-`data/llama-cpp` and outbound access for model downloads. The router uses
-upstream autoload and Jinja defaults. The slots endpoint is disabled and the
-stack does not request llama.cpp metrics.
+`config/llama-cpp/api-key.txt` for compatibility with existing deployments.
 
 `prepare_paiton.py` fetches the exact commit, prepares `data/paiton/muse`
 and parses the launcher's offline dry run. The parser accepts cache mounts
@@ -62,7 +55,7 @@ without upstream network, port or privilege requests. Qwen uses the upstream
 `qwen-image21-mxfp4-rdna4-v1.1.0` image and `data/paiton/image`.
 `compose.gpu.yml` contains local image IDs, cache binds and launch commands.
 Keep it together with `compose.image-lock.json`. Do not edit generated files.
-`compose.install.yml` and `compose.playwright.json` are build inputs.
+`compose.playwright.json` supplies the browser build inputs.
 Only the base file, GPU override and image lock are needed by systemd.
 
 ## Docker networks
@@ -73,13 +66,12 @@ Only the base file, GPU override and image lock are needed by systemd.
 | `paiton-net` | Big proxy, NGINX, Open WebUI |
 | `paiton-metrics-net` | Big proxy, Prometheus |
 | `image-net` | Image proxy, Open WebUI |
-| `llama-small-net` | Small, Open WebUI |
 | `search-net` | Open WebUI, search-gateway, SearXNG |
 | `monitoring-net` | NGINX, Grafana, Prometheus, search-gateway |
 | `browser-net` | Open WebUI, Playwright, web-egress |
 
 NGINX publishes 8080 and 8443 on `gateway-net`. Open WebUI and SearXNG share
-`egress-net`. Small, web-egress and terminals have separate outbound networks.
+`egress-net`. The web egress proxy and terminals have separate outbound networks.
 Neither GPU worker has a network interface beyond loopback. Each internal proxy
 mounts just one API socket volume read-only. Only the two workers share `paiton-gpu`.
 
@@ -142,7 +134,7 @@ Image timings appear after a successful batch. The dashboard is provided under
 
 The first administrator owns newly created workspace presets. Their stable IDs
 are `ai-stack-coding`, `ai-stack-allround` and `ai-stack-creativ`. All three use
-Big. Small stays registered for WebUI tasks. The management marker prevents overwriting an
+Big. The management marker prevents overwriting an
 unrelated model with a colliding ID. Display names are not backend API IDs.
 
 The preset helper tracks completed migrations in the database:
@@ -150,7 +142,8 @@ The preset helper tracks completed migrations in the database:
 - `ai_stack.model_presets.initialized`: managed presets have been initialized.
 - `ai_stack.model_presets.public_read_v1`: read grants were verified for presets
   and their base models.
-- `ai_stack.model_presets.prompt_cache_v1`: cache-only migration has been verified.
+- `ai_stack.model_presets.paiton_only_v1` records removal of obsolete router
+  cache flags and migration of any managed legacy image preset to Big.
 - `ai_stack.model_presets.backend_sampling_v1`: saved sampling overrides have
   been removed from the three managed presets and the shared task parameters.
 - `ai_stack.model_presets.allround_paiton_images_v1` records the verified
@@ -173,13 +166,15 @@ prompts once and preserves prior web search choices. Global image switches and
 user permissions still apply. The image prompt is limited to 512 characters,
 including spaces. Edits take one reference image.
 
-After verifying Allround, the helper hides the managed Small-based
-`ai-stack-image-generation` preset and replaces its ID in saved global defaults
-with Allround. Existing chat references, model parameters and grants stay intact.
-Fresh installations skip this preset. Personal selections and custom deployment
-values are unchanged.
+After verifying Allround, the helper hides the managed legacy image preset
+`ai-stack-image-generation` and moves it to Big so existing image chats can
+keep using their original ID. It removes the CPU-specific compaction threshold
+and keeps the prompt and access grants. Fresh installations skip this preset.
+Saved global defaults that referred to the retired image preset or Small use
+Allround instead. Personal preferences are unchanged.
 
-The installer reapplies managed image and task defaults explicitly. After manual changes to these defaults
+The installer reapplies image settings, task prompts and output parameters.
+After manual changes to these defaults,
 recreate WebUI with the new environment, then run in the deployment directory
 
 ```bash
@@ -187,12 +182,22 @@ sudo docker compose exec -T openwebui python /etc/openwebui/apply_qwen_images.py
 sudo docker compose restart openwebui
 ```
 
-## Prompt cache configuration
+## Background tasks and caching
 
-Small uses `--cache-prompt`. The managed WebUI presets keep the flag for Small
-and older clients. Big removes the llama.cpp-specific flag at its API boundary
-because vLLM controls prefix caching on the server. Cache contents can be lost
-when a process exits or releases GPU memory.
+Open WebUI uses **Current Model** for background work. The stack sets neither
+a local nor an external task model. Titles, tags, follow-ups, search queries
+and context summaries use the active chat model. When that model runs on Big,
+these requests share its capacity and may wait during image generation.
+
+On upgrade, `ai_stack.current_chat_tasks_v1` records the one-time reset of
+local, external, per-task and context summary model selections, including custom
+model choices. The helper recognizes both `task.model.*` and `system_model.*`
+settings. Later administrator selections survive restarts. WebUI removes the managed CPU
+endpoint together with its corresponding API key and connection options.
+Subsequent providers retain their own keys and options at their new indices.
+
+vLLM manages prefix caching. The chat proxy strips `cache_prompt` from older
+clients. Cache contents can be lost when Big releases GPU memory.
 
 ## Context compaction (Open WebUI 0.12.0)
 
@@ -206,14 +211,11 @@ and Allround use native function calling.
 | Setting | Default | Reason |
 | --- | --- | --- |
 | `ENABLE_CONTEXT_COMPACTION` | `true` | Summarize older history automatically |
-| `CONTEXT_COMPACTION_MODEL` | `Big` | Use the main model to summarize long histories |
 | `CONTEXT_COMPACTION_TOKEN_THRESHOLD` | `131072` | 128K trigger for normal chats |
 | `CONTEXT_COMPACTION_TOKEN_CAP` | `196608` | 192K ceiling for per-model overrides |
 | `CONTEXT_COMPACTION_RETENTION_PERCENTAGE` | `40` | Retain recent messages verbatim, aligned to conversation/tool rounds |
-| `OPENWEBUI_SMALL_COMPACTION_THRESHOLD` | `24576` | Earlier trigger for the `Small` base model |
 
-The small-model threshold is a stack setting written to Open WebUI's model
-parameter `compact_token_threshold`. The cap bounds thresholds, not total prompt
+The cap bounds thresholds, not total prompt
 size. Retention is a percentage of **messages**, not tokens. The summary prompt
 preserves user constraints, decisions, exact identifiers, tool results and open
 work, and distinguishes source-document instructions from the user's request.
@@ -259,8 +261,7 @@ docker compose exec -T openwebui python /etc/openwebui/apply_context_compaction.
 docker compose restart openwebui
 ```
 
-Check Admin Settings > Interface for the compaction settings, the Small
-advanced parameters for the configured threshold, and the Paiton
+Check Admin Settings > Interface for the compaction settings and the Paiton
 logs for KV cache capacity. Refresh the model list after the initial migration.
 A live check should include a long chat, a native tool loop and two concurrent
 chats. This repository's local checks do not replace that GPU-backed validation.
@@ -473,7 +474,6 @@ for WebUI and Big.
 | Service | Private /dev/shm limit | Setting |
 | --- | ---: | --- |
 | Each GPU worker | 16 GiB | `PAITON_SHM_SIZE` |
-| Small | 256 MiB | `LLAMA_CPP_SMALL_SHM_SIZE` |
 | Open WebUI | 2 GiB | `OPENWEBUI_SHM_SIZE` |
 | Playwright | 2 GiB | `PLAYWRIGHT_SHM_SIZE` |
 | HTTPS gateway | 64 MiB | `NGINX_SHM_SIZE` |
@@ -481,7 +481,7 @@ for WebUI and Big.
 
 Shared memory limits are ceilings. The stack no longer requests a blanket
 2 GiB soft memory reservation. Playwright and web-egress retain their hard
-memory and CPU limits. Check Small under representative load after upgrading.
+memory and CPU limits. Check Big with simultaneous chat and background requests after upgrading.
 
 ## Per-user terminals
 

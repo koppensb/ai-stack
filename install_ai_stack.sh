@@ -11,7 +11,6 @@ TARGET=/opt/ai-stack
 HOST_NAME=
 unset AI_INSTALL_HOST_ALIASES
 GFX=
-LLAMA_REF=
 PAITON=
 PAITON_REF=
 WAIT_SECONDS=
@@ -29,7 +28,6 @@ sudo bash install_ai_stack.sh --host ai.example.local --paiton-ref SHA [options]
   --host-aliases LIST  Replace saved aliases with comma-separated DNS names or IPv4 addresses
                       Pass an empty string to clear aliases; omission keeps them
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
-  --llama-ref REF     Small CPU llama.cpp revision (saved value or master)
   --paiton turbo|original  Qwen Image profile (fresh default: turbo)
   --paiton-ref SHA    Reviewed commit (40 lowercase hex digits, required unless saved)
   --wait SECONDS      Override readiness timeout (default: at least 1800, 2100 with stock settings)
@@ -50,7 +48,7 @@ Exit 20: reboot and rerun. Exit 21: enroll the Secure Boot MOK and rerun.
 Existing differing managed files require --update-files. Backups are retained.
 Credentials, TLS files, .env and data are always preserved during file updates.
 Only manifest-listed build/runtime files are copied; keep the source tree for reruns.
-Big, Small and Qwen Image weights download before startup.
+Big and Qwen Image weights download before startup.
 EOF
 }
 while (($#)); do
@@ -64,13 +62,13 @@ while (($#)); do
       (($# >= 2)) && [[ "$2" != --* ]] || die 'Missing value for --host-aliases.'
       export AI_INSTALL_HOST_ALIASES="$2"
       shift 2 ;;
-    --source|--host|--gfx|--llama-ref|--wait|--gpu-driver-series|--paiton|--paiton-ref)
+    --source|--host|--gfx|--wait|--gpu-driver-series|--paiton|--paiton-ref)
       (($# >= 2)) && [[ -n "$2" ]] || die "Missing value for $1."
       case "$1" in
         --source) SOURCE=$2 ;; --host) HOST_NAME=$2 ;; --gfx) GFX=$2 ;;
         --paiton) PAITON=$2 ;;
         --paiton-ref) PAITON_REF=$2 ;;
-        --llama-ref) LLAMA_REF=$2 ;; --wait) WAIT_SECONDS=$2 ;;
+        --wait) WAIT_SECONDS=$2 ;;
         --gpu-driver-series) GPU_DRIVER_SERIES_OVERRIDE=$2 ;;
       esac
       shift 2 ;;
@@ -81,7 +79,6 @@ done
 [[ -z "$PAITON_REF" || "$PAITON_REF" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid --paiton-ref SHA.'
 [[ -z "$WAIT_SECONDS" || "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || die '--wait must be positive.'
 [[ -z "$GFX" || "$GFX" =~ ^gfx[0-9a-f]+$ ]] || die 'Invalid GPU target.'
-[[ -z "$LLAMA_REF" || "$LLAMA_REF" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || die 'Invalid llama.cpp reference.'
 [[ $EUID == 0 ]] || die 'Please run with sudo bash.'
 [[ $(uname -s) == Linux && -r /etc/os-release ]] || die 'Ubuntu is required.'
 # Only operating system metadata is sourced as shell code, never .env.
@@ -97,7 +94,7 @@ MANIFEST="$SOURCE/scripts/deployment_files.txt"
 while IFS= read -r file; do
   [[ -f "$SOURCE/$file" ]] || die "Missing deployment file: $file"
 done < "$MANIFEST"
-for f in scripts/install_gpu_driver.sh scripts/verify_gpu_compute.py config/openwebui/apply_open_terminal.py scripts/download_models.py scripts/check_managed_files.py scripts/configure_install.py scripts/prepare_paiton.py scripts/security_settings.py scripts/lock_images.py scripts/prepare_playwright.py scripts/verify_playwright.py scripts/check_amd_runtime.py config/openwebui/apply_qwen_images.py config/openwebui/apply_openwebui_parameters.py ai-stack.service .env.example; do
+for f in scripts/install_gpu_driver.sh scripts/verify_gpu_compute.py config/openwebui/apply_open_terminal.py scripts/check_managed_files.py scripts/configure_install.py scripts/prepare_paiton.py scripts/security_settings.py scripts/lock_images.py scripts/prepare_playwright.py scripts/verify_playwright.py scripts/check_amd_runtime.py config/openwebui/apply_qwen_images.py config/openwebui/apply_openwebui_parameters.py ai-stack.service .env.example; do
   [[ -f "$SOURCE/$f" ]] || die "Missing source file: $SOURCE/$f (see --source)."
 done
 if [[ "$SOURCE" != "$TARGET" && -d "$TARGET" ]] && (( ! UPDATE_FILES )); then
@@ -172,7 +169,7 @@ fi
 export AI_INSTALL_PAITON="$PAITON" AI_INSTALL_PAITON_REF="$PAITON_REF"
 export AI_INSTALL_SOURCE="$SOURCE"
 export AI_INSTALL_NON_INTERACTIVE="$NON_INTERACTIVE"
-export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX" AI_INSTALL_REF="$LLAMA_REF"
+export AI_INSTALL_HOST="$HOST_NAME" AI_INSTALL_GFX="$GFX"
 python3 "$SOURCE/scripts/configure_install.py"
 
 if [[ "$SOURCE" != "$TARGET" ]]; then
@@ -184,6 +181,9 @@ if [[ "$SOURCE" != "$TARGET" ]]; then
     rsync -ar --checksum --backup --backup-dir="$backup" --files-from="$MANIFEST" "$SOURCE/" "$TARGET/"
     # Archive replaced managed files so providers no longer load them.
     for retired in \
+      compose.install.yml \
+      llama_cpp_cpu.dockerfile \
+      config/llama-cpp-small/models.ini \
       compose.llama-images.yml \
       llama_cpp_rocm.dockerfile \
       comfyui_rocm.dockerfile \
@@ -242,14 +242,12 @@ compose() {
   local browser_build_args=()
   if [[ -f "$TARGET/compose.playwright.json" ]]; then browser_build_args=(-f "$TARGET/compose.playwright.json"); fi
   if ((AI_USE_IMAGE_LOCK)); then image_lock_args=(-f "$TARGET/compose.image-lock.json"); fi
-  env -i PATH="$PATH" HOME=/root docker compose --project-name ai-stack --env-file "$TARGET/.env" -f "$TARGET/docker-compose.yml" -f "$TARGET/compose.gpu.yml" -f "$TARGET/compose.install.yml" "${browser_build_args[@]}" "${image_lock_args[@]}" "$@"
+  env -i PATH="$PATH" HOME=/root docker compose --project-name ai-stack --env-file "$TARGET/.env" -f "$TARGET/docker-compose.yml" -f "$TARGET/compose.gpu.yml" "${browser_build_args[@]}" "${image_lock_args[@]}" "$@"
 }
 log 'Preparing pinned Paiton images and offline model caches'
 python3 "$SOURCE/scripts/prepare_paiton.py" --root "$TARGET"
 
-# Resolve moving source refs before Docker evaluates its build cache.
-python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET" --prepare-builds
-install -d -m 0750 data/{grafana,prometheus,openwebui,terminals,llama-cpp,searxng,search-gateway}
+install -d -m 0750 data/{grafana,prometheus,openwebui,terminals,searxng,search-gateway}
 chown 65534:65534 data/search-gateway
 # Match the upstream Grafana and Prometheus container UIDs for writable data.
 chown -R 472:0 data/grafana
@@ -262,8 +260,6 @@ find config/grafana -type d -exec chmod 0755 {} +
 find config/grafana -type f -exec chmod 0644 {} +
 compose config --quiet
 
-log 'Building the Small CPU router'
-compose build llama-cpp-small
 log 'Building Open WebUI with the pinned Pandoc binary wheel and checking document conversion'
 compose build openwebui
 log 'Deriving the remote browser version from the built Open WebUI image'
@@ -295,11 +291,6 @@ done
 python3 "$SOURCE/scripts/lock_images.py" --root "$TARGET"
 AI_USE_IMAGE_LOCK=1
 
-# Prefetch is intentionally before service startup: readiness should not wait on
-# multi-gigabyte model downloads. This step still runs with --no-start.
-log 'Downloading the Small CPU model'
-python3 "$SOURCE/scripts/download_models.py" --root "$TARGET"
-
 if ((START)); then
   log 'Starting the stack and checking readiness'
   if [[ -z "$WAIT_SECONDS" ]]; then
@@ -324,8 +315,8 @@ print(max(1800, 2 * start + 300))
     docker stop open-terminal
     docker rm open-terminal
   fi
-  # Release legacy GPU allocations without removing user data or unrelated services.
-  for worker in llama-cpp comfyui llama-metrics-discovery; do
+  # Retire obsolete inference services without removing user data or unrelated services.
+  for worker in llama-cpp llama-cpp-small comfyui llama-metrics-discovery; do
     ids=$(docker ps -aq --filter label=com.docker.compose.project=ai-stack --filter "label=com.docker.compose.service=$worker")
     while read -r id; do
       if [[ -n "$id" ]]; then docker stop "$id"; docker rm "$id"; fi
@@ -333,7 +324,7 @@ print(max(1800, 2 * start + 300))
   done
   if ! compose up -d --no-build --wait --wait-timeout "$WAIT_SECONDS" "${recreate_args[@]}"; then
     compose ps -a
-    die "Services are not ready. In $TARGET, check logs with docker compose -f docker-compose.yml -f compose.gpu.yml -f compose.install.yml logs."
+    die "Services are not ready. In $TARGET, check logs with docker compose -f docker-compose.yml -f compose.gpu.yml logs."
   fi
   compose exec -T nginx nginx -t
   curl -kfsS --retry 10 --retry-delay 3 --retry-all-errors --max-time 15 https://localhost:8443/health >/dev/null
@@ -373,4 +364,4 @@ print(f"Open WebUI: {public}/")
 print(f"Grafana: {public}/grafana/ (admin)")
 '
 printf 'Terminal access: add trusted users to the Terminal-Zugriff group in Open WebUI.\n'
-printf 'Self-signed TLS: expect a browser warning. Big and Small load at startup. Qwen Image loads only on demand.\n'
+printf 'Self-signed TLS: expect a browser warning. Big loads at startup. Qwen Image loads only on demand.\n'

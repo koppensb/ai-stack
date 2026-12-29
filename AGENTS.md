@@ -42,7 +42,6 @@ Docker, systemd, ROCm, or access to the deployed services.
 | `CONFIGURATION.md` | File responsibilities, setting precedence, migrations |
 | `SECURITY.md` | Authentication, network boundaries, secrets and upgrade constraints |
 | `docker-compose.yml`, `.env.example` | Service topology and deployment settings template |
-| `llama_cpp_cpu.dockerfile` | Small CPU image build |
 | `config/paiton/`, `scripts/prepare_paiton.py` | Offline GPU workers, proxies and launch preparation |
 | `install_ai_stack.sh`, `scripts/` | Host installation and setup/verification helpers |
 | `install-gpu-undervolt.sh` | Optional host GPU tuning; inspect before changing or running |
@@ -56,8 +55,8 @@ or a moving upstream image tag describes an installed deployment exactly.
 ## Architecture and invariants
 
 - NGINX provides the published HTTPS entry points. Open WebUI uses Paiton for
-  Big and images, llama.cpp on CPU for Small, the search gateway for SearXNG,
-  and Open Terminal. The Paiton workers coordinate GPU memory. Prometheus and
+  Big and images, the search gateway for SearXNG and Open Terminal. Background
+  tasks use the current chat model. The Paiton workers coordinate GPU memory. Prometheus and
   Grafana provide monitoring.
 - Retain network separation and explicit service environment mappings. Do not
   expose internal services directly or broaden authentication/CORS/access grants

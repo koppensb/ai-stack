@@ -11,7 +11,7 @@ The root `AGENTS.md` applies here. Read `INSTALL.md` and the relevant sections o
 - `deployment_files.txt` is the runtime/build file allowlist;
   `check_managed_files.py` detects differences in existing managed target files.
 - `lock_images.py` records installed image identities.
-- `download_models.py` lists the plan and downloads the Small CPU preset.
+- `download_models.py --plan` previews the two Paiton models offline.
 - `prepare_paiton.py` prepares both GPU caches and generates `compose.gpu.yml`.
 - `check_amd_runtime.py` and `verify_gpu_compute.py` check different aspects
   of the installed runtime. They are not generic unit tests.

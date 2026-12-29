@@ -9,8 +9,6 @@ networks:
   egress-net:
     # Open WebUI downloads and SearXNG provider requests.
     driver: bridge
-  llama-small-outbound:
-    driver: bridge
   terminal-net:
     name: ai-stack-terminals
     # Dedicated network with outbound access for package installation.
@@ -23,9 +21,6 @@ networks:
     internal: true
   # Scrape Big without giving Open WebUI direct access to Prometheus.
   paiton-metrics-net:
-    driver: bridge
-    internal: true
-  llama-small-net:
     driver: bridge
     internal: true
   image-net:
@@ -79,81 +74,6 @@ services:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/timeout.conf.template:/etc/nginx/templates/paiton-timeout.conf.template:ro
       - paiton-image-api:/run/ai-api:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
-
-  llama-cpp-small:
-    image: llama_cpp_small:cpu
-    build:
-      context: .
-      dockerfile: llama_cpp_cpu.dockerfile
-      no_cache: true
-      args:
-        LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF}
-    restart: unless-stopped
-    shm_size: ${LLAMA_CPP_SMALL_SHM_SIZE:?Set LLAMA_CPP_SMALL_SHM_SIZE in .env (see .env.example)}
-    networks:
-      - llama-small-net
-      - llama-small-outbound
-    volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/llama-cpp:/models
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/llama-cpp-small/models.ini:/etc/llama-cpp/models.ini:ro
-    environment:
-      HF_TOKEN: ${HF_TOKEN-}
-      LLAMA_CACHE: /models
-    secrets:
-      - llama_cpp_api_key
-    command:
-      - --device
-      - none
-      - --gpu-layers
-      - "0"
-      - --no-op-offload
-      - --batch-size
-      - ${LLAMA_CPP_SMALL_CPU_BATCH_SIZE:-1024}
-      - --cache-type-k
-      - q8_0
-      - --cache-type-v
-      - q8_0
-      - --flash-attn
-      - "on"
-      # No single-model arguments: start llama-server in router mode.
-      - --models-max
-      - "1"
-      - --models-preset
-      - /etc/llama-cpp/models.ini
-
-      - --ctx-size
-      - ${LLAMA_CPP_SMALL_CTX_SIZE:?Set LLAMA_CPP_SMALL_CTX_SIZE in .env (see .env.example)}
-      - --ubatch-size
-      - ${LLAMA_CPP_SMALL_UBATCH_SIZE:-1024}
-      # Reuse identical prompt prefixes while the model process remains loaded.
-      - --cache-prompt
-      - --parallel
-      - "1"
-      # CPU threads for token generation and prompt processing, respectively.
-      - --threads
-      - ${LLAMA_CPP_SMALL_THREADS:?Set LLAMA_CPP_SMALL_THREADS in .env (see .env.example)}
-      - --threads-batch
-      - ${LLAMA_CPP_SMALL_THREADS:?Set LLAMA_CPP_SMALL_THREADS in .env (see .env.example)}
-      - --load-mode
-      - mmap
-      - --no-slots
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
-      - --api-key-file
-      - /run/secrets/llama_cpp_api_key
-
-    expose:
-      - "8000"
-
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: ${LLAMA_CPP_HEALTH_START_PERIOD:?Set LLAMA_CPP_HEALTH_START_PERIOD in .env (see .env.example)}
-      start_interval: 30s
 
   nginx:
     image: nginx:stable-trixie
@@ -372,8 +292,6 @@ services:
         condition: service_healthy
       paiton-images:
         condition: service_started
-      llama-cpp-small:
-        condition: service_started
       paiton:
         condition: service_started
     networks:
@@ -381,7 +299,6 @@ services:
       - frontend-net
       - terminal-net
       - paiton-net
-      - llama-small-net
       - image-net
       - search-net
       - browser-net
@@ -390,11 +307,10 @@ services:
     environment:
       # start.py serializes the terminal connection without interpolating JSON secrets.
       OPEN_TERMINAL_API_KEY: ${OPEN_TERMINAL_API_KEY:?Set OPEN_TERMINAL_API_KEY in .env (see .env.example)}
-      # Semicolon-separated URLs and keys must remain aligned by index.
-      OPENAI_API_BASE_URLS: "http://paiton:8000/v1;http://llama-cpp-small:8000/v1"
-      OPENAI_API_KEYS: "${LLAMA_CPP_API_KEY:?Set LLAMA_CPP_API_KEY in .env (see .env.example)};${LLAMA_CPP_API_KEY:?Set LLAMA_CPP_API_KEY in .env (see .env.example)}"
+      OPENAI_API_BASE_URLS: "http://paiton:8000/v1"
+      OPENAI_API_KEYS: "${LLAMA_CPP_API_KEY:?Set LLAMA_CPP_API_KEY in .env (see .env.example)}"
+      # Leave background tasks and context summaries on the current chat model.
       DEFAULT_MODELS: "${DEFAULT_MODELS:?Set DEFAULT_MODELS in .env (see .env.example)}"
-      TASK_MODEL_EXTERNAL: Small
       # Built-in faster-whisper; preserve empty engine/language values.
       AUDIO_STT_ENGINE: "${AUDIO_STT_ENGINE-}"
       WHISPER_MODEL: ${WHISPER_MODEL:-small}
@@ -405,11 +321,9 @@ services:
       WHISPER_MODEL_DIR: /app/backend/data/cache/whisper/models
       ENABLE_BASE_MODELS_CACHE: ${ENABLE_BASE_MODELS_CACHE:-true}
       ENABLE_CONTEXT_COMPACTION: ${ENABLE_CONTEXT_COMPACTION:-true}
-      CONTEXT_COMPACTION_MODEL: ${CONTEXT_COMPACTION_MODEL:-Big}
       CONTEXT_COMPACTION_TOKEN_THRESHOLD: ${CONTEXT_COMPACTION_TOKEN_THRESHOLD:-131072}
       CONTEXT_COMPACTION_TOKEN_CAP: ${CONTEXT_COMPACTION_TOKEN_CAP:-196608}
       CONTEXT_COMPACTION_RETENTION_PERCENTAGE: ${CONTEXT_COMPACTION_RETENTION_PERCENTAGE:-40}
-      OPENWEBUI_SMALL_COMPACTION_THRESHOLD: ${OPENWEBUI_SMALL_COMPACTION_THRESHOLD:-24576}
       ENABLE_TOOL_SEARCH: ${ENABLE_TOOL_SEARCH:-false}
       TOOL_SEARCH_DEFER_THRESHOLD: ${TOOL_SEARCH_DEFER_THRESHOLD:-1024}
       TOOL_SEARCH_DEFER_BUILTIN_TOOLS: ${TOOL_SEARCH_DEFER_BUILTIN_TOOLS:-false}

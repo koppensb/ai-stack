@@ -5,7 +5,7 @@
 
 **Big** runs Muse Glimmer on [Paiton](https://github.com/Eliovp-BV/paiton-vllm-plugin).
 **Allround** uses Big for conversation and Paiton Qwen Image 2.1 for image creation and edits.
-**Small** runs Gemma on the CPU through llama.cpp. Open WebUI, Open Terminal,
+Open WebUI uses the current chat model for background tasks. Open Terminal,
 SearXNG, the search gateway, Playwright, Prometheus and Grafana remain available.
 
 For an existing GPU host, go straight to [installation and upgrades](INSTALL.md).
@@ -463,7 +463,7 @@ owns the workspace presets. Approve other users and assign terminal access separ
 | --- | --- | --- |
 | Allround | Big and Qwen Image | General chat, web search, image generation and editing |
 | Coding, Creativ | Big | Coding and writing |
-| WebUI background tasks | Small | Titles, tags, follow-ups and search queries |
+| WebUI background tasks | Current chat model | Titles, tags, follow-ups, search queries and context summaries |
 | OpenCode or other OpenAI-compatible client | Big | `https://HOST:8443/v1` with the existing model key |
 | Grafana | Prometheus | `https://HOST:8443/grafana/` |
 
@@ -504,7 +504,8 @@ sizes unless the tool exposes an override.
 An image request pauses admission to Big while active replies finish. Big sleeps
 or stops, Qwen loads once for the batch, then the image process exits before
 the result is returned. Queued batches run in arrival order. Big resumes when the
-queue empties. Small remains available throughout. The installer derives the
+queue empties. Background tasks using Big can wait for this handoff. The
+installer derives the
 [proxy and queue timeouts](CONFIGURATION.md#request-timeouts) from the configured
 launch, drain and per-image limits. Clients may time out sooner. Check the logs
 before resubmitting a job.

@@ -24,28 +24,56 @@ async def terminal_grants(groups, group_form, owner_id):
 
 
 async def connection_settings(config):
-    # Every startup refreshes only keys for these exact managed provider URLs.
-    urls = list(await config.get("openai.api_base_urls") or [])
-    # Keep the existing index so per-provider options and unrelated keys stay aligned.
-    urls = ["http://paiton:8000/v1" if url.rstrip("/") == "http://llama-cpp:8000/v1" else url
-            for url in urls]
-    keys = list(await config.get("openai.api_keys") or [])[:len(urls)]
-    keys.extend([""] * max(0, len(urls) - len(keys)))
-    managed_urls = os.environ["OPENAI_API_BASE_URLS"].split(";")
-    managed_keys = os.environ["OPENAI_API_KEYS"].split(";")
-    for url, key in zip(managed_urls, managed_keys, strict=True):
-        if url not in ("http://paiton:8000/v1", "http://llama-cpp-small:8000/v1"):
-            raise ValueError("Unexpected managed model URL")
-        if not key.strip():
-            raise ValueError("Managed API keys must not be empty")
-        if url not in urls:
-            urls.append(url)
+    """Remove the retired CPU endpoint without moving keys or options between providers."""
+    paiton = "http://paiton:8000/v1"
+    old_chat = "http://llama-cpp:8000/v1"
+    retired = "http://llama-cpp-small:8000/v1"
+    key = os.environ["OPENAI_API_KEYS"]
+    if os.environ["OPENAI_API_BASE_URLS"] != paiton or not key.strip() or ";" in key:
+        raise ValueError("Expected one managed Paiton endpoint and one nonempty API key")
+
+    previous = await config.get("openai.api_base_urls") or []
+    previous_keys = await config.get("openai.api_keys") or []
+    options = await config.get("openai.api_configs") or {}
+    if not isinstance(previous, list) or not isinstance(previous_keys, list) or not isinstance(options, dict):
+        raise ValueError("Review the saved OpenAI provider lists and connection options")
+    urls, keys, indices = [], [], {}
+    for index, url in enumerate(previous):
+        if url.rstrip("/") == retired:
+            continue
+        indices[str(index)] = str(len(urls))
+        if url.rstrip("/") in (old_chat, paiton):
+            urls.append(paiton)
             keys.append(key)
         else:
-            for i, existing in enumerate(urls):
-                if existing == url:
-                    keys[i] = key
-    return {"openai.api_base_urls": urls, "openai.api_keys": keys}
+            urls.append(url)
+            keys.append(previous_keys[index] if index < len(previous_keys) else "")
+    if paiton not in urls:
+        urls.append(paiton)
+        keys.append(key)
+
+    # WebUI accepts both numeric indices and endpoint URLs as option keys.
+    # Rebuild from the original indices so a removed entry cannot donate its
+    # access restrictions or headers to the provider that follows it.
+    updated = {}
+    for name, value in options.items():
+        if name.rstrip("/") == retired:
+            continue
+        if name.isdecimal():
+            if name not in indices and int(name) < len(previous):
+                continue
+            if name not in indices and int(name) < len(urls):
+                raise ValueError("Review orphaned OpenAI provider settings before adding Paiton")
+            name = indices.get(name, name)
+        elif name.rstrip("/") in (old_chat, paiton):
+            name = paiton
+        if name in updated and updated[name] != value:
+            raise ValueError("Conflicting OpenAI provider settings for the same endpoint")
+        updated[name] = value
+    changes = {"openai.api_base_urls": urls, "openai.api_keys": keys}
+    if options != updated:
+        changes["openai.api_configs"] = updated
+    return changes
 
 
 async def apply_security(config, users, groups, group_form):

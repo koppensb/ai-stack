@@ -27,9 +27,7 @@ separate API key. Keep all other services off that network. WebUI enforces
 account, feature and provider permissions. Remove old external firewall or
 forwarding rules for port 8444.
 
-Small accepts the model key on its dedicated WebUI network and has a separate
-outbound bridge for model access. Both GPU workers use preloaded caches.
-The optional HF token is passed to the Paiton download commands and Small.
+The installer passes the optional HF token only to Paiton download commands.
 It is excluded from GPU worker environments, generated launch commands and
 the image inventory. Use a scoped download token and protect the root-only `.env`.
 
@@ -136,8 +134,8 @@ Microphone use is allowed for the WebUI origin only; camera/geolocation stay den
 ## Images and maintenance
 
 After an explicit install/update, `scripts/lock_images.py` records all installed
-image IDs in `compose.image-lock.json`, plus original references and available
-registry digests and the source commits of the prepared inference images in
+image IDs in `compose.image-lock.json`, plus original references, available
+registry digests and the pinned Muse launcher commit in
 `image-inventory.json`. Neither file contains environment
 values or credentials. Installer runtime commands and systemd load the lock with
 pulling disabled. Manual commands must also include this override to use the lock:

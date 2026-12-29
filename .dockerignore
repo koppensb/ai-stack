@@ -2,7 +2,6 @@
 # the build; local credentials, model weights and runtime data must stay outside
 # the build context. Add explicit exceptions if a future Dockerfile needs COPY.
 **
-!llama_cpp_cpu.dockerfile
 !openwebui_pandoc.dockerfile
 !playwright.dockerfile
 !config/

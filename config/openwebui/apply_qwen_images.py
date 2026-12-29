@@ -5,7 +5,8 @@ import json
 import os
 import sys
 
-from apply_openwebui_parameters import migrate_default_model, migrate_image_prompt_defaults
+from apply_context_compaction import task_setting
+from apply_openwebui_parameters import migrate_default_model, migrate_image_prompt_defaults, migrate_task_models
 from apply_security import connection_settings
 from start import TASK_PROMPTS, TASK_MODEL_PARAMS
 
@@ -103,9 +104,8 @@ async def provider_settings(config, api):
 
 async def apply(config, api):
     updates = {
-        "task.model.external": "Small",
-        "task.model.params": TASK_MODEL_PARAMS,
-        **{key: template for _, key, template in TASK_PROMPTS},
+        await task_setting(config, "task.model.params"): TASK_MODEL_PARAMS,
+        **{await task_setting(config, key): template for _, key, template in TASK_PROMPTS},
         "image_generation.enable": os.environ["ENABLE_IMAGE_GENERATION"].lower() == "true",
         "images.edit.enable": os.environ["ENABLE_IMAGE_EDIT"].lower() == "true",
         **await retire_connections(config),
@@ -117,6 +117,7 @@ async def apply(config, api):
         if await config.get(key) != value:
             raise RuntimeError(f"Failed to persist {key}. Check Open WebUI configuration and retry.")
     await migrate_default_model(config)
+    await migrate_task_models(config)
     await migrate_image_prompt_defaults(config)
 
 

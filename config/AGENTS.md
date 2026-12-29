@@ -34,7 +34,7 @@ Compose service before editing a configuration file or runtime helper.
 
 ## Models, image requests and GPU coordination
 
-- `llama-cpp-small/models.ini` defines the CPU task preset. Preserve the
+- Background tasks follow the current chat model. Preserve the
   relationship between API IDs, WebUI base models, task routing and downloads.
 - `paiton/chat.py` translates Big to the vLLM model. `paiton/image.py` converts
   generation and reference-edit requests. Keep their socket volumes separate

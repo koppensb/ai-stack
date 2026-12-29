@@ -38,7 +38,6 @@ def settings():
         raise ValueError("Require 0 < compaction threshold <= cap and retention 10..50.")
     return {
         "chat.context_compaction.enable": os.environ.get("ENABLE_CONTEXT_COMPACTION", "true").lower() == "true",
-        "chat.context_compaction.model": os.environ.get("CONTEXT_COMPACTION_MODEL", "Big"),
         "chat.context_compaction.token_threshold": threshold,
         "chat.context_compaction.token_cap": cap,
         "chat.context_compaction.retention_percentage": retention,
@@ -53,26 +52,20 @@ async def resolve(value):
     return await value if inspect.isawaitable(value) else value
 
 
-async def apply_compaction(models, form_type, config):
+async def task_setting(config, key):
+    """Use the installed WebUI namespace for task templates and output parameters."""
+    if await resolve(config.get("system_model.external")) is not None:
+        return "system_model." + key.removeprefix("task.").removeprefix("model.")
+    return key
+
+
+async def apply_compaction(config):
     values = settings()
-    small_threshold = int(os.environ.get("OPENWEBUI_SMALL_COMPACTION_THRESHOLD", "24576"))
-    if not 0 < small_threshold <= values["chat.context_compaction.token_cap"]:
-        raise ValueError("Small compaction threshold must be positive and within the global cap.")
-    model = await resolve(models.get_model_by_id("Small"))
-    if model is None:
-        raise RuntimeError("Missing model Small; initialize model presets first.")
-    if model.base_model_id is not None:
-        raise RuntimeError("Refusing to change compaction for unrelated model Small.")
-    data = model.model_dump(exclude={"access_grants"})
-    data["params"] = {**(data.get("params") or {}), "compact_token_threshold": small_threshold}
-    await resolve(models.update_model_by_id("Small", form_type(**data)))
-    saved = await resolve(models.get_model_by_id("Small"))
-    if saved is None or saved.model_dump()["params"].get("compact_token_threshold") != small_threshold:
-        raise RuntimeError("Failed to save compaction threshold for Small; safe to retry.")
     # OWUI shares task parameters with compaction. Keep custom task settings,
     # explicitly bound output, and leave normal chat output limits untouched.
-    task_params = await resolve(config.get("task.model.params")) or {}
-    values["task.model.params"] = {**task_params, "max_tokens": 2048}
+    params_key = await task_setting(config, "task.model.params")
+    task_params = await resolve(config.get(params_key)) or {}
+    values[params_key] = {**task_params, "max_tokens": 2048}
     await resolve(config.upsert(values))
     for key, value in values.items():
         if await resolve(config.get(key)) != value:
@@ -84,8 +77,7 @@ async def apply_compaction(models, form_type, config):
 async def main():
     sys.path.insert(0, "/app/backend")
     from open_webui.models.config import Config
-    from open_webui.models.models import ModelForm, Models
-    await apply_compaction(Models, ModelForm, Config)
+    await apply_compaction(Config)
 
 
 if __name__ == "__main__":

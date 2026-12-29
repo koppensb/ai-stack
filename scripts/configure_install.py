@@ -106,14 +106,17 @@ template_names = re.findall(r'^([A-Z][A-Z0-9_]*)=', (source/'.env.example').read
 present_names = set(re.findall(r'^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=', original, re.M))
 updates = {name: values[name] for name in template_names if name not in present_names}
 # Open WebUI expects comma-separated model IDs. Migrate the former bundled value.
-if values.get('DEFAULT_MODELS') == '["ai-stack-allround"]':
+default_ids = [item.strip() for item in values['DEFAULT_MODELS'].split(',')]
+if values['DEFAULT_MODELS'] == '["ai-stack-allround"]':
     updates['DEFAULT_MODELS'] = 'ai-stack-allround'
+elif 'Small' in default_ids:
+    if 'ai-stack-allround' not in default_ids:
+        default_ids[default_ids.index('Small')] = 'ai-stack-allround'
+    updates['DEFAULT_MODELS'] = ','.join(item for item in default_ids if item != 'Small')
 # Preserve existing router tuning while renaming its deployment variables.
 for new_name, old_name in (
     ('PAITON_PARALLEL', 'LLAMA_CPP_PARALLEL'),
     ('PAITON_SHM_SIZE', 'LLAMA_CPP_SHM_SIZE'),
-    ('LLAMA_CPP_SMALL_CTX_SIZE', 'LLAMA_CPP_IMAGE_CTX_SIZE'),
-    ('LLAMA_CPP_SMALL_THREADS', 'LLAMA_CPP_IMAGE_THREADS'),
 ):
     if new_name not in present_names and old_name in values:
         updates[new_name] = values[old_name]
@@ -121,14 +124,9 @@ for new_name, old_name in (
 for name, previous, current in (
     ('PLAYWRIGHT_SHM_SIZE', '512m', '2g'), ('OPENWEBUI_SHM_SIZE', '256m', '2g'),
     ('NGINX_SHM_SIZE', '2g', '64m'), ('SUPPORT_SHM_SIZE', '2g', '64m'),
-    ('LLAMA_CPP_SMALL_SHM_SIZE', '16gb', '256m'),
 ):
     if values.get(name) == previous:
         updates[name] = current
-# Upgrade Small's previous bundled defaults while retaining other saved tuning.
-for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
-    if values.get(name) == '512':
-        updates[name] = '1024'
 updates.update({'PAITON_PROFILE': profile, 'PAITON_REF': revision})
 if values.get("COMPOSE_FILE", "") not in ("", "docker-compose.yml", "docker-compose.yml:compose.gpu.yml"):
     raise SystemExit("Review custom COMPOSE_FILE before installing Paiton.")
@@ -136,8 +134,7 @@ updates["COMPOSE_FILE"] = "docker-compose.yml:compose.gpu.yml"
 updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host, 'PUBLIC_ALIAS_ORIGINS': alias_origins,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret,
-           'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
-           'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
+           'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX']})
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.
 if values.get('IMAGE_GENERATION_MODEL') == 'flux2-dev-Q4_K_M.gguf' and values.get('IMAGE_SIZE') == '1104x1472':
     updates['IMAGE_SIZE'] = '1024x1024'
@@ -161,6 +158,9 @@ for name, value in updates.items():
 # Retire known non-secret settings only after migrating their effective values.
 # Keep credentials, unknown names and references used by custom dotenv expressions.
 retired_keys = {
+    'LLAMA_CPP_REF', 'LLAMA_CPP_HEALTH_START_PERIOD', 'LLAMA_CPP_SMALL_CPU_BATCH_SIZE',
+    'LLAMA_CPP_SMALL_UBATCH_SIZE', 'LLAMA_CPP_SMALL_CTX_SIZE', 'LLAMA_CPP_SMALL_THREADS',
+    'LLAMA_CPP_SMALL_SHM_SIZE', 'OPENWEBUI_SMALL_COMPACTION_THRESHOLD',
     'LLAMA_CPP_R9700_PATCHES', 'LLAMA_CPP_UBATCH_SIZE', 'ENABLE_EVALUATION_ARENA_MODELS',
     'LLAMA_CPP_IMAGE_SOURCE', 'LLAMA_CPP_BACKEND', 'LLAMA_CPP_MODELS_MAX',
     'LLAMA_CPP_PARALLEL', 'LLAMA_CPP_SHM_SIZE', 'LLAMA_CPP_SMALL_DEVICE',
@@ -175,6 +175,10 @@ retired_keys = {
     'VRAM_AGGRESSIVE_FREE', 'VRAM_AGGRESSIVE_DELAY_SECONDS', 'VRAM_HTTP_TIMEOUT',
     'VRAM_COMMAND_TIMEOUT', 'VRAM_ERROR_LOG_INTERVAL', 'VRAM_STATS_INTERVAL', 'VRAM_DEBUG',
 }
+for name in ('TASK_MODEL', 'TASK_MODEL_EXTERNAL', 'SYSTEM_MODEL', 'SYSTEM_MODEL_EXTERNAL',
+             'CONTEXT_COMPACTION_MODEL'):
+    if values.get(name) in ('Big', 'Small'):
+        retired_keys.add(name)
 if values.get('COMFYUI_URL') == 'http://comfyui:8188':
     retired_keys.add('COMFYUI_URL')
 retired_keys.difference_update(re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', original))

@@ -64,8 +64,6 @@ def prepare(root):
     env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/root")}
     command = ["docker", "compose", "--project-name", "ai-stack", "--env-file", str(root / ".env"),
                "-f", str(root / "docker-compose.yml")]
-    if (root / "compose.install.yml").exists():
-        command += ["-f", str(root / "compose.install.yml")]
     # Never read the old image lock: this must inspect the newly built WebUI image.
     config = run_json(command + ["config", "--format", "json"], env)
     reference = config["services"]["openwebui"]["image"]

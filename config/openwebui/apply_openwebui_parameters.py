@@ -18,11 +18,10 @@ import sys
 # Also support the documented stdin invocation inside the container.
 sys.path.insert(0, "/etc/openwebui")
 from apply_open_terminal import CONNECTION_ID, SELECTOR_KEY
-from apply_context_compaction import COMPACTION_KEY, apply_compaction
+from apply_context_compaction import COMPACTION_KEY, apply_compaction, task_setting
 
-# Workspace IDs are stable handles used by saved chats. Base-model parameters
-# are preserved except for the targeted Small context-compaction threshold.
-# Missing base records are registered to attach read grants.
+# Workspace IDs are stable handles used by saved chats.
+# Register only the base models needed by the managed presets.
 LEGACY_IMAGE_ID = "ai-stack-image-generation"
 ALLROUND_FEATURES = ("web_search", "image_generation")
 MODEL_PRESETS = {
@@ -36,7 +35,7 @@ MANAGED_BY = "ai-stack-model-presets-v1"
 # Bumping the initialization key would reapply ALL managed defaults on next start.
 BOOTSTRAP_KEY = "ai_stack.model_presets.initialized"
 PUBLIC_ACCESS_KEY = "ai_stack.model_presets.public_read_v1"
-PROMPT_CACHE_KEY = "ai_stack.model_presets.prompt_cache_v1"
+PAITON_ONLY_KEY = "ai_stack.model_presets.paiton_only_v1"
 ALLROUND_WEB_SEARCH_KEY = "ai_stack.model_presets.allround_web_search_tools_v1"
 ALLROUND_IMAGES_KEY = "ai_stack.model_presets.allround_paiton_images_v1"
 CODING_TERMINAL_KEY = "ai_stack.model_presets.coding_terminal_tools_v1"
@@ -188,7 +187,7 @@ async def apply_search_language(models, form_type, config):
         saved = await resolve(models.get_model_by_id(model_id))
         if saved.model_dump().get("params", {}).get("system") != data["params"]["system"]:
             raise RuntimeError(f"Failed to save search policy for {model_id}; safe to retry.")
-    key = "task.query.prompt_template"
+    key = await task_setting(config, "task.query.prompt_template")
     prompt = await resolve(config.get(key)) or QUERY_PROMPT_TEMPLATE
     if SEARCH_LANGUAGE_POLICY not in prompt:
         prompt += "\n\n" + SEARCH_LANGUAGE_POLICY
@@ -341,56 +340,64 @@ async def ensure_allround_tools(models, form_type, features):
         raise RuntimeError("Failed to save Allround tools or prompt; safe to retry.")
 
 
-async def retire_image_preset(models, form_type, config):
-    """Keep the original record and grants for saved chats with the retired ID."""
-    model = await resolve(models.get_model_by_id(LEGACY_IMAGE_ID))
-    if model is None:
-        return
-    data = model.model_dump(exclude={"access_grants"})
-    meta = data.get("meta") or {}
-    if meta.get("ai_stack_managed_by") != MANAGED_BY or model.base_model_id != "Small":
-        return
-    if meta.get("hidden") is not True:
-        data["meta"] = {**meta, "hidden": True}
-        await resolve(models.update_model_by_id(LEGACY_IMAGE_ID, form_type(**data)))
-        saved = await resolve(models.get_model_by_id(LEGACY_IMAGE_ID))
-        if saved is None or saved.model_dump()["meta"].get("hidden") is not True:
-            raise RuntimeError("Failed to hide the retired image preset; safe to retry.")
-
-    key = "ui.default_models"
-    selection = await resolve(config.get(key))
-    if isinstance(selection, str):
-        ids = [item.strip() for item in selection.split(",")]
-        if LEGACY_IMAGE_ID in ids:
-            if "ai-stack-allround" not in ids:
-                ids[ids.index(LEGACY_IMAGE_ID)] = "ai-stack-allround"
-            updated = ",".join(item for item in ids if item != LEGACY_IMAGE_ID)
-            await resolve(config.upsert({key: updated}))
-            if await resolve(config.get(key)) != updated:
-                raise RuntimeError("Failed to migrate the default image preset; safe to retry.")
-
-
-def prompt_cache_params(existing):
-    """Enable the backend request flag without replacing other custom options."""
+def without_router_cache(existing):
+    """Remove obsolete llama.cpp request flags while retaining custom parameters."""
     params = dict(existing or {})
-    custom = params.get("custom_params") or {}
-    if not isinstance(custom, dict):
-        raise ValueError("Expected custom_params to be a JSON object; refusing to discard it.")
-    # Use Open WebUI's custom-parameter forwarding, with a JSON boolean value.
-    # Remove a legacy top-level copy so there is only one authoritative value.
     params.pop("cache_prompt", None)
-    params["custom_params"] = {**custom, "cache_prompt": True}
+    custom = params.get("custom_params")
+    if isinstance(custom, dict) and "cache_prompt" in custom:
+        params["custom_params"] = {key: value for key, value in custom.items() if key != "cache_prompt"}
     return params
 
 
-def prompt_cache_enabled(model):
-    if model is None:
-        return False
-    params = model.params
-    if hasattr(params, "model_dump"):
-        params = params.model_dump()
-    custom = (params or {}).get("custom_params") or {}
-    return isinstance(custom, dict) and custom.get("cache_prompt") is True
+async def migrate_paiton_presets(models, form_type, config):
+    """Move saved image chats to Big even if the earlier hide migration already ran."""
+    for model_id in (*MODEL_PRESETS, LEGACY_IMAGE_ID):
+        model = await resolve(models.get_model_by_id(model_id))
+        legacy = model_id == LEGACY_IMAGE_ID
+        if model is None:
+            if legacy:
+                continue
+            raise RuntimeError(f"Missing managed preset {model_id}; run apply_openwebui_parameters.py.")
+        data = model.model_dump(exclude={"access_grants"})
+        meta = data.get("meta") or {}
+        allowed_bases = ("Small", "Big") if legacy else (MODEL_PRESETS[model_id][1],)
+        if meta.get("ai_stack_managed_by") != MANAGED_BY or model.base_model_id not in allowed_bases:
+            if legacy:
+                continue
+            raise RuntimeError(f"Refusing to change unrelated model {model_id}")
+        params = without_router_cache(data.get("params"))
+        if legacy:
+            meta = {**meta, "hidden": True}
+            if model.base_model_id == "Small":
+                params.pop("compact_token_threshold", None)
+        if model.base_model_id != "Big" or params != data.get("params") or meta != data.get("meta"):
+            data.update(base_model_id="Big", params=params, meta=meta)
+            await resolve(models.update_model_by_id(model_id, form_type(**data)))
+            saved = await resolve(models.get_model_by_id(model_id))
+            stored = saved.model_dump() if saved is not None else {}
+            if (saved is None or saved.base_model_id != "Big" or stored.get("params") != params
+                    or (legacy and stored.get("meta", {}).get("hidden") is not True)):
+                raise RuntimeError(f"Failed to migrate {model_id} to Paiton; safe to retry.")
+        if legacy:
+            await replace_retired_default(config, LEGACY_IMAGE_ID)
+    await resolve(config.upsert({PAITON_ONLY_KEY: True}))
+
+
+async def replace_retired_default(config, retired):
+    key = "ui.default_models"
+    selection = await resolve(config.get(key))
+    if not isinstance(selection, str):
+        return
+    ids = [item.strip() for item in selection.split(",")]
+    if retired not in ids:
+        return
+    if "ai-stack-allround" not in ids:
+        ids[ids.index(retired)] = "ai-stack-allround"
+    updated = ",".join(item for item in ids if item != retired)
+    await resolve(config.upsert({key: updated}))
+    if await resolve(config.get(key)) != updated:
+        raise RuntimeError("Failed to migrate the default model selection; safe to retry.")
 
 
 SAMPLING_FIELDS = {
@@ -439,7 +446,7 @@ def preset_params(existing, role):
             if key not in managed
         }
     params.update(managed)
-    return prompt_cache_params(params)
+    return without_router_cache(params)
 
 
 # Open WebUI releases expose synchronous or asynchronous store methods.
@@ -473,8 +480,8 @@ async def ensure_public_access(models, users, form_type, grants=None):
         if (data.get("meta", {}).get("ai_stack_managed_by") != MANAGED_BY
                 or preset.base_model_id != base_id):
             raise RuntimeError(f"Refusing to share an unrelated model with ID {model_id}")
-    # Small still serves background tasks even though all chat presets use Big.
-    for base_id in ("Big", "Small"):
+        if base_id in bases:
+            continue
         base = await resolve(models.get_model_by_id(base_id))
         if base is not None and base.base_model_id is not None:
             raise RuntimeError(f"Expected a base model, found a workspace model: {base_id}")
@@ -504,7 +511,7 @@ async def ensure_public_access(models, users, form_type, grants=None):
             for grant in saved
         ):
             raise RuntimeError(f"Failed to grant public read access to {model_id}; safe to rerun.")
-    print("Managed presets and both base models are readable by all signed-in users.", flush=True)
+    print("Managed presets and their base models are readable by all signed-in users.", flush=True)
 
 
 async def ensure_chat_model(models, form_type, allow_missing=False):
@@ -567,35 +574,13 @@ async def apply_names(models, users, form_type, skip_without_admin=False, grants
         if hasattr(saved_params, "model_dump"):
             saved_params = saved_params.model_dump()
         saved_meta = result.model_dump().get("meta") if result is not None else {}
-        if (result is None or not prompt_cache_enabled(result) or result.name != name
+        if (result is None or result.name != name or without_router_cache(saved_params) != saved_params
                 or preset_meta(saved_meta, name) != saved_meta
                 or without_sampling(saved_params) != saved_params
                 or any(saved_params.get(key) != value for key, value in ROLE_PARAMS[name].items())):
             raise RuntimeError(f"Failed to set model preset for {model_id}; safe to rerun.")
         print(f"{model_id} -> {name}", flush=True)
     await ensure_public_access(models, users, form_type, grants)
-
-
-async def ensure_prompt_cache(models, form_type):
-    """Migrate only cache settings; retain user edits and existing access grants."""
-    targets = []
-    # Validate all preset identities before writing any migration changes.
-    for model_id, (_, base_id) in MODEL_PRESETS.items():
-        model = await resolve(models.get_model_by_id(model_id))
-        if model is None:
-            raise RuntimeError(f"Missing managed preset {model_id}; run apply_openwebui_parameters.py.")
-        data = model.model_dump(exclude={"access_grants"})
-        if (data.get("meta", {}).get("ai_stack_managed_by") != MANAGED_BY
-                or model.base_model_id != base_id):
-            raise RuntimeError(f"Refusing to change caching for unrelated model {model_id}")
-        data["params"] = prompt_cache_params(data.get("params"))
-        targets.append((model_id, data))
-    for model_id, data in targets:
-        await resolve(models.update_model_by_id(model_id, form_type(**data)))
-        # Read back persisted state before setting the one-time completion marker.
-        if not prompt_cache_enabled(await resolve(models.get_model_by_id(model_id))):
-            raise RuntimeError(f"Failed to enable prompt caching for {model_id}; safe to rerun.")
-    print("Prompt caching enabled for all four model presets.", flush=True)
 
 
 async def migrate_backend_sampling(models, form_type, config):
@@ -614,7 +599,7 @@ async def migrate_backend_sampling(models, form_type, config):
             saved = await resolve(models.get_model_by_id(model_id))
             if saved is None or saved.model_dump()["params"] != cleaned:
                 raise RuntimeError(f"Failed to clear sampling for {model_id}; safe to retry.")
-    task_key = "task.model.params"
+    task_key = await task_setting(config, "task.model.params")
     task = await resolve(config.get(task_key))
     cleaned_task = without_sampling(task)
     if task is not None and task != cleaned_task:
@@ -656,15 +641,37 @@ async def migrate_image_prompt_defaults(config):
     if await resolve(config.get(marker)):
         return
     settings = {"image_generation.prompt.enable": False}
-    template = await resolve(config.get("task.image.prompt_template"))
+    template_key = await task_setting(config, "task.image.prompt_template")
+    template = await resolve(config.get(template_key))
     # Match the exact previously shipped template, including its shared prompt rules.
     old_digest = "e80290260a80071477022c87f83b48a3f5bd14bc53e74ead3454b0dcb4f3d168"
     if isinstance(template, str) and hashlib.sha256(template.encode()).hexdigest() == old_digest:
-        settings["task.image.prompt_template"] = ""
+        settings[template_key] = ""
     await resolve(config.upsert(settings))
     for key, expected in settings.items():
         if await resolve(config.get(key)) != expected:
             raise RuntimeError(f"Failed to migrate {key}; safe to retry.")
+    await resolve(config.upsert({marker: True}))
+
+
+async def migrate_task_models(config):
+    """Reset model selectors to Current Model once, leaving task parameters and prompts intact."""
+    marker = "ai_stack.current_chat_tasks_v1"
+    if await resolve(config.get(marker)):
+        return
+    # Current WebUI renames persisted task.model.* and task.* settings on load.
+    keys = ["task.model.default", "task.model.external", "system_model.default", "system_model.external"]
+    for task in ("title", "follow_up", "tags", "query", "autocomplete"):
+        keys.extend((f"task.{task}.model", f"system_model.{task}.model"))
+    keys.append("chat.context_compaction.model")
+    # Only existing selectors are reset. Never seed obsolete keys on a new release.
+    updates = {key: "" for key in keys if await resolve(config.get(key))}
+    if updates:
+        await resolve(config.upsert(updates))
+        for key in updates:
+            if await resolve(config.get(key)) != "":
+                raise RuntimeError(f"Failed to clear {key}; safe to retry.")
+    await replace_retired_default(config, "Small")
     await resolve(config.upsert({marker: True}))
 
 
@@ -686,6 +693,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     await apply_browser_loader(config)
     await migrate_image_prompt_defaults(config)
     await migrate_default_model(config)
+    await migrate_task_models(config)
     # Apply the fetch limit once to existing databases; preserve later admin edits.
     fetch_limit_key = "ai_stack.web_fetch_content_limit_v1"
     if not await resolve(config.get(fetch_limit_key)):
@@ -729,7 +737,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
         await resolve(config.upsert({interface_key: True}))
     initialized = await resolve(config.get(BOOTSTRAP_KEY))
     shared = await resolve(config.get(PUBLIC_ACCESS_KEY))
-    cached = await resolve(config.get(PROMPT_CACHE_KEY))
+    paiton_only = await resolve(config.get(PAITON_ONLY_KEY))
     searched = await resolve(config.get(ALLROUND_WEB_SEARCH_KEY))
     images_migrated = await resolve(config.get(ALLROUND_IMAGES_KEY))
     selector = await resolve(config.get(SELECTOR_KEY)) or CONNECTION_ID
@@ -741,7 +749,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     language_configured = await resolve(config.get(SEARCH_LANGUAGE_KEY))
     # Completed migrations do not enforce sharing continuously; later admin
     # changes persist until the helper is explicitly reapplied.
-    if all((initialized, shared, cached, searched, images_migrated,
+    if all((initialized, shared, paiton_only, searched, images_migrated,
             terminal_configured, selector == previous_selector, chat_migrated, compacted, language_configured, sampling_migrated)):
         return True
     owner = await resolve(users.get_first_user())
@@ -752,7 +760,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     if not initialized:
         await apply_names(models, users, form_type, grants=grants, selector=selector)
         await resolve(config.upsert({BOOTSTRAP_KEY: True, PUBLIC_ACCESS_KEY: True,
-                                     PROMPT_CACHE_KEY: True, CHAT_MODEL_KEY: True}))
+                                     CHAT_MODEL_KEY: True}))
         print("Initial model presets applied. Refresh Open WebUI to see them.", flush=True)
     else:
         if not chat_migrated:
@@ -763,9 +771,6 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
         if not shared:
             await ensure_public_access(models, users, form_type, grants)
             await resolve(config.upsert({PUBLIC_ACCESS_KEY: True}))
-        if not cached:
-            await ensure_prompt_cache(models, form_type)
-            await resolve(config.upsert({PROMPT_CACHE_KEY: True}))
     if not searched or not images_migrated:
         pending = []
         if not searched:
@@ -773,9 +778,9 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
         if not images_migrated:
             pending.append("image_generation")
         await ensure_allround_tools(models, form_type, pending)
-        if not images_migrated:
-            await retire_image_preset(models, form_type, config)
         await resolve(config.upsert({ALLROUND_WEB_SEARCH_KEY: True, ALLROUND_IMAGES_KEY: True}))
+    if not paiton_only:
+        await migrate_paiton_presets(models, form_type, config)
     if not terminal_configured:
         await ensure_coding_terminal(models, form_type, selector)
         await resolve(config.upsert({CODING_TERMINAL_KEY: True, CODING_SELECTOR_KEY: selector}))
@@ -783,7 +788,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
         await migrate_coding_selector(models, form_type, previous_selector, selector)
         await resolve(config.upsert({CODING_SELECTOR_KEY: selector}))
     if not compacted:
-        await apply_compaction(models, form_type, config)
+        await apply_compaction(config)
     if not language_configured:
         await apply_search_language(models, form_type, config)
     if not sampling_migrated:
