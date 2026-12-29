@@ -9,10 +9,6 @@ networks:
   egress-net:
     # Open WebUI downloads and SearXNG provider requests.
     driver: bridge
-  # Keep runtime and installer downloads available without connecting the
-  # routers to each other or to other services on a shared outbound bridge.
-  llama-outbound:
-    driver: bridge
   llama-small-outbound:
     driver: bridge
   terminal-net:
@@ -22,17 +18,17 @@ networks:
   frontend-net:
     driver: bridge
     internal: true
-  llama-net:
+  paiton-net:
     driver: bridge
     internal: true
   # Scrape Big without giving Open WebUI direct access to Prometheus.
-  llama-metrics-net:
+  paiton-metrics-net:
     driver: bridge
     internal: true
   llama-small-net:
     driver: bridge
     internal: true
-  comfyui-net:
+  image-net:
     driver: bridge
     internal: true
   search-net:
@@ -55,111 +51,38 @@ secrets:
   llama_cpp_api_key:
     file: ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/llama-cpp/api-key.txt
 
+volumes:
+  paiton-gpu:
+  paiton-api:
+  paiton-image-api:
+
 services:
-  # Offline inference runtime: install extensions/dependencies during the build.
-  comfyui:
+  # Each proxy sees only its own socket. compose.gpu.yml adds the offline workers.
+  paiton:
+    image: nginx:stable-trixie
+    restart: unless-stopped
+    networks: [paiton-net, paiton-metrics-net]
+    volumes:
+      - paiton-api:/run/ai-api:ro
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
+
+  paiton-images:
+    image: nginx:stable-trixie
+    restart: unless-stopped
+    networks: [image-net]
+    volumes:
+      - paiton-image-api:/run/ai-api:ro
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
+
+  llama-cpp-small:
+    image: llama_cpp_small:cpu
     build:
       context: .
-      dockerfile: comfyui_rocm.dockerfile
-      # Direct builds can use moving refs. The prepared commit override enables caching.
+      dockerfile: llama_cpp_cpu.dockerfile
       no_cache: true
       args:
-        ROCM_PYTORCH_IMAGE: ${COMFYUI_ROCM_PYTORCH_IMAGE:?Set COMFYUI_ROCM_PYTORCH_IMAGE in .env (see .env.example)}
-        COMFYUI_REF: latest
-        COMFYUI_GGUF_REF: ${COMFYUI_GGUF_REF:?Set COMFYUI_GGUF_REF in .env (see .env.example)}
-    image: comfyui_rocm:latest
-    container_name: comfyui
+        LLAMA_CPP_REF: ${LLAMA_CPP_REF:?Set LLAMA_CPP_REF}
     restart: unless-stopped
-    runtime: amd
-    networks:
-      - comfyui-net
-    shm_size: ${COMFYUI_SHM_SIZE:?Set COMFYUI_SHM_SIZE in .env (see .env.example)}
-    expose:
-      - "8188"
-    environment:
-      # CPU operators can call OpenBLAS from inside a parallel OpenMP region.
-      OPENBLAS_NUM_THREADS: "1"
-      AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES:?Set AMD_VISIBLE_DEVICES in .env (see .env.example)}
-      WAN_VIDEO: "${WAN_VIDEO:-off}"
-      WAN_VAAPI_DEVICE: ${WAN_VAAPI_DEVICE:-/dev/dri/renderD128}
-      WAN_RESERVE_VRAM_MB: ${WAN_RESERVE_VRAM_MB:-20480}
-      HIP_VISIBLE_DEVICES: ${COMFYUI_HIP_VISIBLE_DEVICES:?Set COMFYUI_HIP_VISIBLE_DEVICES in .env (see .env.example)}
-    volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/input:/opt/ComfyUI/input
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/output:/opt/ComfyUI/output
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/user:/opt/ComfyUI/user
-      # Managed templates appear in ComfyUI Workflows > ai-stack; use Save As to edit.
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/comfyui/workflows:/opt/ComfyUI/user/default/workflows/ai-stack:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/models:/opt/ComfyUI/models
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/comfyui/custom_nodes:/opt/ComfyUI/custom_nodes
-
-  # Main GPU router. The installer selects its image in the deployed .env.
-  llama-cpp:
-    extends:
-      file: compose.llama-images.yml
-      service: ${LLAMA_CPP_IMAGE_SOURCE:-local}-main
-    container_name: llama-cpp
-    restart: unless-stopped
-    runtime: amd
-    networks:
-      - llama-net
-      - llama-metrics-net
-      - llama-outbound
-
-    shm_size: ${LLAMA_CPP_SHM_SIZE:?Set LLAMA_CPP_SHM_SIZE in .env (see .env.example)}
-
-    volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/data/llama-cpp:/models
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/llama-cpp/models.ini:/etc/llama-cpp/models.ini:ro
-
-    environment:
-      HF_TOKEN: ${HF_TOKEN-}
-      LLAMA_CACHE: /models
-      AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES:?Set AMD_VISIBLE_DEVICES in .env (see .env.example)}
-
-    secrets:
-      - llama_cpp_api_key
-
-    command:
-      - --models-max
-      - ${LLAMA_CPP_MODELS_MAX:?Set LLAMA_CPP_MODELS_MAX in .env (see .env.example)}
-      - --models-preset
-      - /etc/llama-cpp/models.ini
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
-      - --parallel
-      - ${LLAMA_CPP_PARALLEL:?Set LLAMA_CPP_PARALLEL in .env (see .env.example)}
-      - --cont-batching
-      - --threads
-      - "8"
-      - --threads-batch
-      - "8"
-      - --image-min-tokens
-      - "1024"
-      - --metrics
-      - --slots
-      - --api-key-file
-      - /run/secrets/llama_cpp_api_key
-      
-    expose:
-      - "8000"
-
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: ${LLAMA_CPP_HEALTH_START_PERIOD:?Set LLAMA_CPP_HEALTH_START_PERIOD in .env (see .env.example)}
-      start_interval: 30s
-
-  # Small uses the selected GPU backend or the independent native CPU build.
-  llama-cpp-small:
-    extends:
-      file: compose.llama-images.yml
-      service: ${LLAMA_CPP_IMAGE_SOURCE:-local}-small-${LLAMA_CPP_SMALL_DEVICE-gpu}
-    runtime: amd
     shm_size: ${LLAMA_CPP_SMALL_SHM_SIZE:?Set LLAMA_CPP_SMALL_SHM_SIZE in .env (see .env.example)}
     networks:
       - llama-small-net
@@ -170,45 +93,22 @@ services:
     environment:
       HF_TOKEN: ${HF_TOKEN-}
       LLAMA_CACHE: /models
-      AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES:?Set AMD_VISIBLE_DEVICES in .env (see .env.example)}
-
-      LLAMA_CPP_SMALL_DEVICE: ${LLAMA_CPP_SMALL_DEVICE-gpu}
-      LLAMA_CPP_SMALL_CPU_BATCH_SIZE: ${LLAMA_CPP_SMALL_CPU_BATCH_SIZE:-1024}
-      LLAMA_CPP_GPU_LAYERS: ${LLAMA_CPP_GPU_LAYERS:?Set LLAMA_CPP_GPU_LAYERS in .env (see .env.example)}
-      LLAMA_CPP_BATCH_SIZE: ${LLAMA_CPP_BATCH_SIZE:?Set LLAMA_CPP_BATCH_SIZE in .env (see .env.example)}
-
     secrets:
       - llama_cpp_api_key
-
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        if [ "$${LLAMA_CPP_BUILD_DEVICE:-gpu}" != "$$LLAMA_CPP_SMALL_DEVICE" ]; then
-          echo 'Small image does not match the configured device. Rebuild it and refresh the image lock.' >&2
-          exit 1
-        fi
-        # Published RDNA Boosts binaries are in /app. Local builds set PATH.
-        export PATH="$$PATH:/app"
-        case "$$LLAMA_CPP_SMALL_DEVICE" in
-          cpu)
-            exec llama-server "$$@" --device none --gpu-layers 0 --no-op-offload \
-              --batch-size "$$LLAMA_CPP_SMALL_CPU_BATCH_SIZE" \
-              --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on
-            ;;
-          gpu)
-            exec llama-server "$$@" --gpu-layers "$$LLAMA_CPP_GPU_LAYERS" \
-              --split-mode none --main-gpu 0 --batch-size "$$LLAMA_CPP_BATCH_SIZE" \
-              --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on
-            ;;
-          *)
-            echo 'LLAMA_CPP_SMALL_DEVICE must be cpu or gpu.' >&2
-            exit 1
-            ;;
-        esac
-      - llama-cpp-small
-
     command:
+      - --device
+      - none
+      - --gpu-layers
+      - "0"
+      - --no-op-offload
+      - --batch-size
+      - ${LLAMA_CPP_SMALL_CPU_BATCH_SIZE:-1024}
+      - --cache-type-k
+      - q8_0
+      - --cache-type-v
+      - q8_0
+      - --flash-attn
+      - "on"
       # No single-model arguments: start llama-server in router mode.
       - --models-max
       - "1"
@@ -260,13 +160,10 @@ services:
     networks:
       - gateway-net
       - frontend-net
-      - llama-net
-      - comfyui-net
+      - paiton-net
       - monitoring-net
     depends_on:
-      llama-cpp:
-        condition: service_started
-      comfyui:
+      paiton:
         condition: service_started
       openwebui:
         condition: service_started
@@ -275,21 +172,16 @@ services:
     environment:
       PUBLIC_ALIAS_ORIGINS: "${PUBLIC_ALIAS_ORIGINS:-}"
       PUBLIC_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:8443
-      COMFYUI_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:${COMFYUI_HTTPS_PORT:?Set COMFYUI_HTTPS_PORT}
-      VIDEO_GENERATION_TIMEOUT: "${VIDEO_GENERATION_TIMEOUT:-3600}"
-      NGINX_ENVSUBST_FILTER: "^VIDEO_GENERATION_TIMEOUT$"
+      NGINX_ENVSUBST_FILTER: "^UNUSED$"
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx/generated
     ports:
       - "8080:80"
       - "8443:443"
-      - "${COMFYUI_HTTPS_PORT:?Set COMFYUI_HTTPS_PORT in .env (see .env.example)}:8444"
     volumes:
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/certs:/etc/nginx/certs:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/15-alias-origins.sh:/docker-entrypoint.d/15-alias-origins.sh:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/security.conf.template:/etc/nginx/templates/security.conf.template:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/openwebui-timeout.conf.template:/etc/nginx/templates/openwebui-timeout.conf.template:ro
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/comfyui.htpasswd:/etc/nginx/comfyui.htpasswd:ro
     read_only: true
     tmpfs:
       - /etc/nginx/generated
@@ -480,17 +372,19 @@ services:
         condition: service_healthy
       terminals:
         condition: service_healthy
+      paiton-images:
+        condition: service_started
       llama-cpp-small:
         condition: service_started
-      llama-cpp:
+      paiton:
         condition: service_started
     networks:
       - egress-net
       - frontend-net
       - terminal-net
-      - llama-net
+      - paiton-net
       - llama-small-net
-      - comfyui-net
+      - image-net
       - search-net
       - browser-net
     expose:
@@ -499,7 +393,7 @@ services:
       # start.py serializes the terminal connection without interpolating JSON secrets.
       OPEN_TERMINAL_API_KEY: ${OPEN_TERMINAL_API_KEY:?Set OPEN_TERMINAL_API_KEY in .env (see .env.example)}
       # Semicolon-separated URLs and keys must remain aligned by index.
-      OPENAI_API_BASE_URLS: "http://llama-cpp:8000/v1;http://llama-cpp-small:8000/v1"
+      OPENAI_API_BASE_URLS: "http://paiton:8000/v1;http://llama-cpp-small:8000/v1"
       OPENAI_API_KEYS: "${LLAMA_CPP_API_KEY:?Set LLAMA_CPP_API_KEY in .env (see .env.example)};${LLAMA_CPP_API_KEY:?Set LLAMA_CPP_API_KEY in .env (see .env.example)}"
       DEFAULT_MODELS: "${DEFAULT_MODELS:?Set DEFAULT_MODELS in .env (see .env.example)}"
       TASK_MODEL_EXTERNAL: Small
@@ -536,15 +430,14 @@ services:
       WEBUI_AUTH_COOKIE_SECURE: "true"
       WEBUI_SESSION_COOKIE_SAME_SITE: lax
       WEBUI_AUTH_COOKIE_SAME_SITE: lax
-      WAN_VIDEO: "${WAN_VIDEO:-off}"
-      VIDEO_GENERATION_TIMEOUT: "${VIDEO_GENERATION_TIMEOUT:-3600}"
-      ENABLE_IMAGE_EDIT: ${ENABLE_IMAGE_EDIT:?Set ENABLE_IMAGE_EDIT in .env (see .env.example)}
-      IMAGE_EDIT_ENGINE: comfyui
-      IMAGE_EDIT_MODEL: ${IMAGE_EDIT_MODEL:?Set IMAGE_EDIT_MODEL in .env (see .env.example)}
-      IMAGE_EDIT_SIZE: ${IMAGE_EDIT_SIZE:?Set IMAGE_EDIT_SIZE in .env (see .env.example)}
-      IMAGES_EDIT_COMFYUI_BASE_URL: http://comfyui:8188
-      IMAGE_GENERATION_ENGINE: comfyui
-      COMFYUI_BASE_URL: http://comfyui:8188
+      ENABLE_IMAGE_EDIT: ${ENABLE_IMAGE_EDIT:?Set ENABLE_IMAGE_EDIT}
+      IMAGE_EDIT_ENGINE: openai
+      IMAGE_EDIT_MODEL: paiton-qwen-${PAITON_PROFILE:?Set PAITON_PROFILE}
+      IMAGE_EDIT_SIZE: ${IMAGE_EDIT_SIZE:?Set IMAGE_EDIT_SIZE}
+      IMAGES_EDIT_OPENAI_API_BASE_URL: http://paiton-images:8000/v1
+      IMAGE_GENERATION_ENGINE: openai
+      IMAGES_OPENAI_API_BASE_URL: http://paiton-images:8000/v1
+      IMAGE_GENERATION_MODEL: paiton-qwen-${PAITON_PROFILE:?Set PAITON_PROFILE}
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:?Set ENABLE_SIGNUP in .env (see .env.example)}
       DEFAULT_USER_ROLE: ${DEFAULT_USER_ROLE:?Set DEFAULT_USER_ROLE in .env (see .env.example)}
       RAG_TOP_K: ${RAG_TOP_K:?Set RAG_TOP_K in .env (see .env.example)}
@@ -554,9 +447,7 @@ services:
       ENABLE_IMAGE_GENERATION: ${ENABLE_IMAGE_GENERATION:?Set ENABLE_IMAGE_GENERATION in .env (see .env.example)}
       # The active chat model writes the native image tool's prompt.
       ENABLE_IMAGE_PROMPT_GENERATION: "false"
-      IMAGE_GENERATION_MODEL: ${IMAGE_GENERATION_MODEL:?Set IMAGE_GENERATION_MODEL in .env (see .env.example)}
       IMAGE_SIZE: ${IMAGE_SIZE:?Set IMAGE_SIZE in .env (see .env.example)}
-      IMAGE_STEPS: ${IMAGE_STEPS:?Set IMAGE_STEPS in .env (see .env.example)}
       ENABLE_WEB_SEARCH: "true"
       WEB_SEARCH_ENGINE: searxng
       SEARXNG_QUERY_URL: http://search-gateway:8080/search?q=<query>&format=json
@@ -585,63 +476,6 @@ services:
       start_period: ${OPENWEBUI_HEALTH_START_PERIOD:?Set OPENWEBUI_HEALTH_START_PERIOD in .env (see .env.example)}
       start_interval: 15s
 
-  # Polls the MAIN router and ComfyUI only; the Small router is not
-  # coordinated or discovered by this instance. See CONFIGURATION.md for limits.
-  llama-metrics-discovery:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
-    image: python:3.13-alpine
-    container_name: llama-metrics-discovery
-    restart: unless-stopped
-    runtime: amd
-    depends_on:
-      llama-cpp:
-        condition: service_started
-    networks:
-      - monitoring-net
-      - llama-metrics-net
-      - comfyui-net
-    environment:
-      PYTHONDONTWRITEBYTECODE: "1"
-      PYTHONUNBUFFERED: "1"
-      LLAMA_BASE_URL: http://llama-cpp:8000
-      LLAMA_API_KEY_FILE: /run/secrets/llama_cpp_api_key
-      COMFYUI_URL: ${COMFYUI_URL:?Set COMFYUI_URL in .env (see .env.example)}
-      AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES:?Set AMD_VISIBLE_DEVICES in .env (see .env.example)}
-      GPU_INDEX: ${GPU_INDEX:?Set GPU_INDEX in .env (see .env.example)}
-      VRAM_SOURCE: ${VRAM_SOURCE:?Set VRAM_SOURCE in .env (see .env.example)}
-      RESERVE_VRAM_MB: ${RESERVE_VRAM_MB:?Set RESERVE_VRAM_MB in .env (see .env.example)}
-      WAN_RESERVE_VRAM_MB: ${WAN_RESERVE_VRAM_MB:-20480}
-      VRAM_THRESHOLD_PCT: ${VRAM_THRESHOLD_PCT:?Set VRAM_THRESHOLD_PCT in .env (see .env.example)}
-      CHECK_INTERVAL: ${VRAM_CHECK_INTERVAL:?Set VRAM_CHECK_INTERVAL in .env (see .env.example)}
-      COOLDOWN_SECONDS: ${VRAM_COOLDOWN_SECONDS:?Set VRAM_COOLDOWN_SECONDS in .env (see .env.example)}
-      HYSTERESIS_MB: ${VRAM_HYSTERESIS_MB:?Set VRAM_HYSTERESIS_MB in .env (see .env.example)}
-      HYSTERESIS_PCT: ${VRAM_HYSTERESIS_PCT:?Set VRAM_HYSTERESIS_PCT in .env (see .env.example)}
-      COMFYUI_IDLE_UNLOAD_SECONDS: ${COMFYUI_IDLE_UNLOAD_SECONDS:?Set COMFYUI_IDLE_UNLOAD_SECONDS in .env (see .env.example)}
-      AGGRESSIVE_FREE: ${VRAM_AGGRESSIVE_FREE:?Set VRAM_AGGRESSIVE_FREE in .env (see .env.example)}
-      AGGRESSIVE_DELAY_SECONDS: ${VRAM_AGGRESSIVE_DELAY_SECONDS:?Set VRAM_AGGRESSIVE_DELAY_SECONDS in .env (see .env.example)}
-      HTTP_TIMEOUT: ${VRAM_HTTP_TIMEOUT:?Set VRAM_HTTP_TIMEOUT in .env (see .env.example)}
-      COMMAND_TIMEOUT: ${VRAM_COMMAND_TIMEOUT:?Set VRAM_COMMAND_TIMEOUT in .env (see .env.example)}
-      ERROR_LOG_INTERVAL: ${VRAM_ERROR_LOG_INTERVAL:?Set VRAM_ERROR_LOG_INTERVAL in .env (see .env.example)}
-      STATS_INTERVAL: ${VRAM_STATS_INTERVAL:?Set VRAM_STATS_INTERVAL in .env (see .env.example)}
-      DEBUG: ${VRAM_DEBUG:?Set VRAM_DEBUG in .env (see .env.example)}
-    secrets:
-      - llama_cpp_api_key
-    volumes:
-      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/llama-metrics-discovery/llama_metrics_discovery.py:/app/llama_metrics_discovery.py:ro
-    # Runtime code is bind-mounted; updates require a restart, not an image build.
-    command: ["python", "/app/llama_metrics_discovery.py"]
-    read_only: true
-    tmpfs:
-      - /tmp
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9091/health', timeout=3)"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-      start_interval: 2s
-
   prometheus:
     mem_reservation: 2g
     shm_size: ${SUPPORT_SHM_SIZE:-2g}
@@ -649,13 +483,11 @@ services:
     container_name: prometheus
     restart: unless-stopped
     depends_on:
-      llama-cpp:
+      paiton:
         condition: service_started
-      llama-metrics-discovery:
-        condition: service_healthy
     networks:
       - monitoring-net
-      - llama-metrics-net
+      - paiton-metrics-net
     secrets:
       - llama_cpp_api_key
     volumes:

@@ -1,4 +1,4 @@
-"""Load Qwen workflows and the managed terminal before starting Open WebUI."""
+"""Set up task prompts and the managed terminal before starting Open WebUI."""
 import json
 import os
 import re
@@ -11,29 +11,6 @@ from apply_context_compaction import COMPACTION_PROMPT
 from apply_open_terminal import terminal_connection
 
 CONFIG = Path(__file__).resolve().parent
-# API-format graphs and mapping files must be edited together. Native ComfyUI
-# editor workflows in config/comfyui/workflows are separate assets.
-WORKFLOWS = {
-    "COMFYUI": "qwen-image-2.1",
-    "IMAGES_EDIT_COMFYUI": "qwen-image-2.1-edit",
-}
-
-
-def load_workflows(directory=CONFIG):
-    values = {}
-    for prefix, stem in WORKFLOWS.items():
-        workflow = json.loads((directory / f"{stem}_image.json").read_text())
-        mappings = json.loads((directory / f"{stem}_nodes.json").read_text())
-        # Fail at startup if an adapter mapping refers to a removed/renamed input.
-        # Full node compatibility is checked separately against /api/object_info.
-        for mapping in mappings:
-            for node_id in mapping["node_ids"]:
-                if mapping["key"] not in workflow[node_id]["inputs"]:
-                    raise ValueError(f"Invalid {stem} mapping: {node_id}.{mapping['key']}")
-        values[f"{prefix}_WORKFLOW"] = json.dumps(workflow)
-        values[f"{prefix}_WORKFLOW_NODES"] = json.dumps(mappings)
-    return values
-
 
 # Open WebUI task requests only; ordinary chat/model presets are unaffected.
 TASK_MODEL_PARAMS = {
@@ -118,7 +95,6 @@ def main():
         if not all(re.fullmatch(r"https://[a-z0-9.-]+:8443", origin) for origin in origins):
             raise ValueError("PUBLIC_ALIAS_ORIGINS requires comma-separated https://HOST:8443 origins")
         os.environ["CORS_ALLOW_ORIGIN"] += ";" + ";".join(origins)
-    os.environ.update(load_workflows())
     connection = terminal_connection()
     os.environ["MACHINE_CONNECTIONS"] = json.dumps([connection])
     connection.pop("server_type")

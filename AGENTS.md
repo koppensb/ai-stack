@@ -42,11 +42,12 @@ Docker, systemd, ROCm, or access to the deployed services.
 | `CONFIGURATION.md` | File responsibilities, setting precedence, migrations |
 | `SECURITY.md` | Authentication, network boundaries, secrets and upgrade constraints |
 | `docker-compose.yml`, `.env.example` | Service topology and deployment settings template |
-| `llama_cpp_rocm.dockerfile`, `comfyui_rocm.dockerfile` | ROCm application image builds |
+| `llama_cpp_cpu.dockerfile` | Small CPU image build |
+| `config/paiton/`, `scripts/prepare_paiton.py` | Offline GPU workers, proxies and launch preparation |
 | `install_ai_stack.sh`, `scripts/` | Host installation and setup/verification helpers |
 | `install-gpu-undervolt.sh` | Optional host GPU tuning; inspect before changing or running |
 | `ai-stack.service` | Boot/shutdown of already prepared services |
-| `config/` | Service configuration, Python runtime helpers and image workflows |
+| `config/` | Service configuration, Python runtime helpers and image API |
 | `data/` | Persistent service state and directory placeholders |
 
 Read the relevant guide and implementation together; do not assume documentation
@@ -54,10 +55,10 @@ or a moving upstream image tag describes an installed deployment exactly.
 
 ## Architecture and invariants
 
-- NGINX provides the published HTTPS entry points. Open WebUI connects to the main
-  and small llama.cpp routers, ComfyUI, the search gateway, and Open Terminal.
-  SearXNG serves searches behind the gateway. Prometheus and Grafana provide
-  monitoring; llama-metrics-discovery also coordinates GPU memory use.
+- NGINX provides the published HTTPS entry points. Open WebUI uses Paiton for
+  Big and images, llama.cpp on CPU for Small, the search gateway for SearXNG,
+  and Open Terminal. The Paiton workers coordinate GPU memory. Prometheus and
+  Grafana provide monitoring.
 - Retain network separation and explicit service environment mappings. Do not
   expose internal services directly or broaden authentication/CORS/access grants
   as a shortcut. Follow `SECURITY.md` for intentional security changes.
@@ -79,8 +80,8 @@ or a moving upstream image tag describes an installed deployment exactly.
   build images, pull updates, or download model weights.
 - Changes to saved Open WebUI settings may require an explicit migration; changing
   an environment default or prompt constant alone may not update an existing DB.
-- Keep model IDs, asset downloads, workflow graphs, input mappings, and service
-  settings consistent. Preserve the distinction between API and native editor graphs.
+- Keep model IDs, asset downloads, API mappings and service settings consistent.
+  Preserve the distinct public Big and private image interfaces.
 
 ## Validation and completion
 
@@ -97,12 +98,12 @@ helper before executing it: several scripts perform work immediately on import.
 - For model/asset changes: `python3 scripts/download_models.py --plan` inspects the
   download plan without Docker or downloads; it does not verify remote availability.
 - Validate changed JSON with Python's JSON parser. JSON has no comments; explain
-  decisions in nearby Markdown or existing supported workflow Note nodes.
+  decisions in nearby Markdown.
 - Use focused behavioral tests for meaningful logic changes, including failure and
   rerun behavior. No general test suite or CI configuration is currently checked in;
   do not invent a passing test command. Keep ad hoc test code outside the
   repository in temporary directories; retain only installation/runtime scripts.
-- Runtime checks need the appropriate deployment: GPU compute, workflow schema
+- Runtime checks need the appropriate deployment: GPU compute, image API
   validation, actual inference, NGINX checks, and Prometheus checks are separate
   from local syntax checks. Report missing prerequisites and unrun checks clearly.
 - Do not run installers, migrations, downloads, image builds, service restarts, or

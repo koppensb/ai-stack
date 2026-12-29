@@ -38,17 +38,10 @@ deployment-log.md
 instruction.txt
 instructions.txt
 
-# ComfyUI runtime data (keep directory placeholders only)
-/data/comfyui/input/*
-!/data/comfyui/input/.gitkeep
-/data/comfyui/output/*
-!/data/comfyui/output/.gitkeep
-/data/comfyui/user/*
-!/data/comfyui/user/.gitkeep
-/data/comfyui/models/*
-!/data/comfyui/models/.gitkeep
-/data/comfyui/custom_nodes/*
-!/data/comfyui/custom_nodes/.gitkeep
+# Keep existing operator data private across upgrades.
+/data/comfyui/
+/data/paiton/
+/compose.gpu.yml
 
 # SearXNG runtime cache
 /data/searxng/

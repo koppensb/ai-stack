@@ -23,15 +23,18 @@ async def terminal_grants(groups, group_form, owner_id):
     return [{"principal_type": "group", "principal_id": group.id, "permission": "read"}]
 
 
-async def apply_security(config, users, groups, group_form):
+async def connection_settings(config):
     # Every startup refreshes only keys for these exact managed provider URLs.
     urls = list(await config.get("openai.api_base_urls") or [])
+    # Keep the existing index so per-provider options and unrelated keys stay aligned.
+    urls = ["http://paiton:8000/v1" if url.rstrip("/") == "http://llama-cpp:8000/v1" else url
+            for url in urls]
     keys = list(await config.get("openai.api_keys") or [])[:len(urls)]
     keys.extend([""] * max(0, len(urls) - len(keys)))
     managed_urls = os.environ["OPENAI_API_BASE_URLS"].split(";")
     managed_keys = os.environ["OPENAI_API_KEYS"].split(";")
     for url, key in zip(managed_urls, managed_keys, strict=True):
-        if url not in ("http://llama-cpp:8000/v1", "http://llama-cpp-small:8000/v1"):
+        if url not in ("http://paiton:8000/v1", "http://llama-cpp-small:8000/v1"):
             raise ValueError("Unexpected managed model URL")
         if not key.strip():
             raise ValueError("Managed API keys must not be empty")
@@ -42,7 +45,11 @@ async def apply_security(config, users, groups, group_form):
             for i, existing in enumerate(urls):
                 if existing == url:
                     keys[i] = key
-    updates = {"openai.api_base_urls": urls, "openai.api_keys": keys}
+    return {"openai.api_base_urls": urls, "openai.api_keys": keys}
+
+
+async def apply_security(config, users, groups, group_form):
+    updates = await connection_settings(config)
     owner = await users.get_first_user()
     if owner is not None:
         if owner.role != "admin":

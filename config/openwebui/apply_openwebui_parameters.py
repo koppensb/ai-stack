@@ -41,7 +41,7 @@ PUBLIC_ACCESS_KEY = "ai_stack.model_presets.public_read_v1"
 PROMPT_CACHE_KEY = "ai_stack.model_presets.prompt_cache_v1"
 ALLROUND_WEB_SEARCH_KEY = "ai_stack.model_presets.allround_web_search_tools_v1"
 IMAGE_GENERATION_KEY = "ai_stack.model_presets.image_generation_cardinality_tools_v1"
-VIDEO_PROMPT_KEY = "ai_stack.model_presets.image_generation_video_prompt_v1"
+PAITON_PROMPT_KEY = "ai_stack.model_presets.paiton_image_prompt_v1"
 CODING_TERMINAL_KEY = "ai_stack.model_presets.coding_terminal_tools_v1"
 CHAT_MODEL_KEY = "ai_stack.model_presets.big_chat_v1"
 BACKEND_SAMPLING_KEY = "ai_stack.model_presets.backend_sampling_v1"
@@ -71,25 +71,26 @@ Communication:
 - State actual limitations and clearly distinguish verified results from assumptions."""
 
 IMAGE_PROMPT_CREATION_RULES = """Prompt creation:
+- Limit each tool prompt to 512 characters. Use one reference image per edit.
 - Preserve the user's subject, intent, required details, and constraints. Distinguish a request for a prompt from a request to create or edit an image.
 - Write image prompts in English unless the user requests another language. Preserve any text that must appear inside the image exactly, including its original language and spelling; enclose it in quotation marks.
 - Describe the subject, action, setting, composition, framing, perspective, lighting, colors, materials, and visual style when relevant. Use coherent natural language and concrete visual details rather than repetitive quality keywords.
 - Resolve minor unspecified details with reasonable artistic choices. Ask a concise question only when missing information would materially change the intended result.
 - Follow the requested style without imposing photorealism or another default aesthetic. Keep required subject counts, spatial relationships, and layout explicit and consistent.
 - For image editing, describe the requested changes and what must remain unchanged. Use provided reference images only when they are accessible to the model or supported image tool; do not pretend to have inspected an unavailable image.
-- Keep exclusions explicit. Supply a separate negative prompt only if the selected tool or workflow supports it. Do not invent model-specific syntax, weights, node IDs, or unsupported parameters.
+- Keep exclusions explicit. Supply a separate negative prompt only if the selected tool supports it. Do not invent model-specific syntax, weights, or unsupported parameters.
 """
 
-IMAGE_GENERATION_SYSTEM_PROMPT = """You are Image Generation, a specialist in visual prompt creation and image generation through the configured Open WebUI and ComfyUI integration. Turn the user's intent into clear, effective image prompts and submit generation or editing requests when an appropriate tool is available.
+IMAGE_GENERATION_SYSTEM_PROMPT = """You are Image Generation, a specialist in visual prompt creation and image generation through the configured Open WebUI and Paiton integration. Turn the user's intent into clear, effective image prompts and submit generation or editing requests when an appropriate tool is available.
 
 """ + IMAGE_PROMPT_CREATION_RULES + """
 
 Execution:
 - If the user asks only for a prompt, return the finished prompt without submitting a generation request.
-- If the user asks to create or edit an image, call the available image-generation or editing tool connected to the configured ComfyUI workflow in this turn. Do not answer only with a prompt or say you cannot create images when that tool is available. Follow its actual schema and supply the prepared prompt and any supported reference images or settings.
+- If the user asks to create or edit an image, call the available image-generation or editing tool connected to Paiton in this turn. Do not answer only with a prompt or say you cannot create images when that tool is available. Follow its actual schema and supply the prepared prompt and any supported reference images or settings.
 - Use configured defaults for unspecified technical settings. Respect explicit dimensions, aspect ratio, image count, and seed when supported; briefly explain any material unsupported requirement.
-- Do not invent tool names, API calls, workflow definitions, file paths, job identifiers, or output URLs. Plain text or JSON in a chat response does not by itself submit a ComfyUI job.
-- If no suitable execution tool is available, provide the ready-to-use prompt and briefly explain that the user must enable image generation in Open WebUI or submit the prompt through the configured image workflow.
+- Do not invent tool names, API calls, file paths, job identifiers, or output URLs. Plain text or JSON in a chat response does not by itself submit an image job.
+- If no suitable execution tool is available, provide the ready-to-use prompt and briefly explain that the user must enable image generation in Open WebUI.
 - Report submission, progress, completion, or failure only when confirmed by tool results. If a job is asynchronous, use available status tools before claiming completion. Never claim to have generated or inspected an image without evidence.
 - Present returned images using the actual outputs supplied by the integration. Do not resubmit successful jobs or create extra variants unless requested.
 
@@ -104,15 +105,6 @@ Image count and tool calls:
 - Make exactly one image-generation or editing tool call for that default request. Do not make retries, duplicate calls, extra variations, or follow-up generations after a successful result.
 - If the user explicitly requests a number greater than one, generate exactly that many images in total, then stop. Never infer a request for multiple images from plural wording, examples, or a request for options in the prompt itself.
 - Treat a successful tool result as completion of the image request. Continue only with a brief response; do not call the image tool again unless the user asks for another image."""
-
-VIDEO_PROMPT_POLICY = """
-
-Video prompts and generation
-- You also write prompts for text-to-video and image-to-video. For a prompt-only request, return the finished prompt in English unless the user asks for another language. For a request to generate or animate a clip, submit that prompt once through the available video tool. If it is unavailable, return the prompt and tell the user how to select Video in the chat. Use image generation or editing only for still-image requests.
-- Write the actual motion into the prompt. For a short clip, default to one continuous shot and one action that fits the duration. Describe who moves, in which direction, at what pace, and how the action settles. Use a fixed camera by default, or specify one smooth camera move when it serves the shot. Respect requests for fast action, cuts or a stylized look.
-- Ground motion in the scene. For example, a walking subject shifts weight onto the planted foot. Keep the subject's appearance, proportions, lighting and surroundings consistent over time. Prefer a few visible details over a list of defects or vague words such as “cinematic.” Only supply a separate negative prompt when the tool accepts one.
-- For image-to-video, treat the supplied image as the first frame. Describe what begins to move and what stays still. Pass the available reference through the video tool's supported image input. Use the configured duration and dimensions unless the user specifies them.
-- Example motion prompt: “A woman sits beside a window, one hand resting on the sill. Over two seconds she slowly turns her head toward the light and holds her gaze there. Her shoulders stay relaxed. The camera holds a medium close-up in steady, soft daylight.”"""
 
 CREATIV_SYSTEM_PROMPT = """You are Creativ, a versatile creative writing partner. Create compelling, original, ready-to-use writing, including stories, song lyrics, poems, advertising copy, slogans, birthday wishes, personal messages, speeches, and social media posts. Help users develop ideas, draft texts, and refine their own writing.
 
@@ -196,7 +188,7 @@ ROLE_PARAMS = {
     },
     "Image Generation": {
         "function_calling": "native",
-        "system": IMAGE_GENERATION_SYSTEM_PROMPT + IMAGE_CARDINALITY_POLICY + VIDEO_PROMPT_POLICY,
+        "system": IMAGE_GENERATION_SYSTEM_PROMPT + IMAGE_CARDINALITY_POLICY,
     },
 }
 
@@ -364,8 +356,21 @@ async def ensure_allround_web_search(models, form_type):
     print("Allround web search enabled by default using the configured search engine.", flush=True)
 
 
+def migrate_image_text(prompt):
+    """Match exact historical sections even when users appended their own instructions."""
+    offset = prompt.find("\n\nVideo prompts and generation\n")
+    if offset >= 0:
+        section = prompt[offset:offset + 1696]
+        if hashlib.sha256(section.encode()).hexdigest() == "151e917b39fb5dc782c0f9ac0eee2eafcde22fb8f1dc5d8c82a1b72bc65855ff":
+            prompt = prompt[:offset] + prompt[offset + len(section):]
+    prefix = prompt[:3444]
+    if hashlib.sha256(prefix.encode()).hexdigest() == "42929a49517c1c9c28139c21e61a89337770ee147637ad8b173d67a58fb705e7":
+        prompt = IMAGE_GENERATION_SYSTEM_PROMPT + prompt[len(prefix):]
+    return prompt or IMAGE_GENERATION_SYSTEM_PROMPT
+
+
 async def ensure_image_generation(models, form_type, *, enable_image_tools=True):
-    """Add video guidance while preserving prior feature choices and custom prompt text."""
+    """Migrate only known bundled text, preserving custom prompts and feature choices."""
     model_id = "ai-stack-image-generation"
     model = await resolve(models.get_model_by_id(model_id))
     if model is None:
@@ -383,8 +388,7 @@ async def ensure_image_generation(models, form_type, *, enable_image_tools=True)
         system_prompt = IMAGE_GENERATION_SYSTEM_PROMPT
     if enable_image_tools and IMAGE_CARDINALITY_POLICY.strip() not in system_prompt:
         system_prompt = system_prompt.rstrip() + IMAGE_CARDINALITY_POLICY
-    if VIDEO_PROMPT_POLICY.strip() not in system_prompt:
-        system_prompt = system_prompt.rstrip() + VIDEO_PROMPT_POLICY
+    system_prompt = migrate_image_text(system_prompt)
     params["system"] = system_prompt
     data["params"] = params
     await resolve(models.update_model_by_id(model_id, form_type(**data)))
@@ -394,7 +398,7 @@ async def ensure_image_generation(models, form_type, *, enable_image_tools=True)
     if hasattr(params, "model_dump"):
         params = params.model_dump()
     if params.get("system") != system_prompt:
-        raise RuntimeError("Failed to save the Image Generation video prompt policy; safe to rerun.")
+        raise RuntimeError("Failed to save the Paiton image prompt; safe to rerun.")
     if enable_image_tools and ("image_generation" not in (meta.get("defaultFeatureIds") or [])
             or (meta.get("capabilities") or {}).get("image_generation") is not True
             or (meta.get("capabilities") or {}).get("builtin_tools") is not True
@@ -402,7 +406,7 @@ async def ensure_image_generation(models, form_type, *, enable_image_tools=True)
             or params.get("function_calling") != "native"
             or IMAGE_CARDINALITY_POLICY.strip() not in (params.get("system") or "")):
         raise RuntimeError("Failed to enable Image Generation image generation; safe to rerun.")
-    print("Image Generation prompt configured for still images and videos.", flush=True)
+    print("Image Generation prompt configured for Paiton.", flush=True)
 
 
 def prompt_cache_params(existing):
@@ -765,7 +769,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     cached = await resolve(config.get(PROMPT_CACHE_KEY))
     searched = await resolve(config.get(ALLROUND_WEB_SEARCH_KEY))
     image_enabled = await resolve(config.get(IMAGE_GENERATION_KEY))
-    video_prompt_added = await resolve(config.get(VIDEO_PROMPT_KEY))
+    paiton_prompt_applied = await resolve(config.get(PAITON_PROMPT_KEY))
     selector = await resolve(config.get(SELECTOR_KEY)) or CONNECTION_ID
     previous_selector = await resolve(config.get(CODING_SELECTOR_KEY))
     terminal_configured = await resolve(config.get(CODING_TERMINAL_KEY))
@@ -775,7 +779,7 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     language_configured = await resolve(config.get(SEARCH_LANGUAGE_KEY))
     # Completed migrations do not enforce sharing continuously; later admin
     # changes persist until the helper is explicitly reapplied.
-    if all((initialized, shared, cached, searched, image_enabled, video_prompt_added,
+    if all((initialized, shared, cached, searched, image_enabled, paiton_prompt_applied,
             terminal_configured, selector == previous_selector, chat_migrated, compacted, language_configured, sampling_migrated)):
         return True
     owner = await resolve(users.get_first_user())
@@ -803,9 +807,9 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     if not searched:
         await ensure_allround_web_search(models, form_type)
         await resolve(config.upsert({ALLROUND_WEB_SEARCH_KEY: True}))
-    if not image_enabled or not video_prompt_added:
+    if not image_enabled or not paiton_prompt_applied:
         await ensure_image_generation(models, form_type, enable_image_tools=not image_enabled)
-        await resolve(config.upsert({IMAGE_GENERATION_KEY: True, VIDEO_PROMPT_KEY: True}))
+        await resolve(config.upsert({IMAGE_GENERATION_KEY: True, PAITON_PROMPT_KEY: True}))
     if not terminal_configured:
         await ensure_coding_terminal(models, form_type, selector)
         await resolve(config.upsert({CODING_TERMINAL_KEY: True, CODING_SELECTOR_KEY: selector}))
@@ -835,8 +839,6 @@ async def bootstrap_from_backend():
     from open_webui.models.users import Users
     from open_webui.models.groups import Groups, GroupForm
     from apply_security import apply_security
-    from wan_video import apply as apply_wan_video
-    await apply_wan_video(Config)
     await apply_security(Config, Users, Groups, GroupForm)
     return await bootstrap_once(Models, Users, ModelForm, Config)
 

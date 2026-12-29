@@ -1,5 +1,6 @@
 import datetime, getpass, ipaddress, os, pathlib, re, secrets, shutil, subprocess, tempfile, warnings
-from security_settings import is_placeholder, select_llama_key, strong_secret, grafana_key, write_comfyui_auth
+from prepare_paiton import validate as validate_paiton
+from security_settings import is_placeholder, select_llama_key, strong_secret, grafana_key
 
 root = pathlib.Path('/opt/ai-stack')
 source = pathlib.Path(os.environ['AI_INSTALL_SOURCE'])
@@ -59,52 +60,10 @@ if crt.exists():
             raise SystemExit(f'Existing {crt} does not verify for {name}. Install a certificate pair covering all public hosts and rerun.')
 
 
-def choose_setting(label, choices, saved_key, option, requested):
-    """Apply an explicit option, otherwise prompt or retain the Compose-resolved value."""
-    allowed = ' or '.join(choices)
-    saved = values[saved_key]
-    if requested:
-        if requested not in choices:
-            raise SystemExit(f'{option} must be {allowed}.')
-        print(f'{label}: {requested} (explicit installer option).')
-        return requested
-    if saved not in choices:
-        raise SystemExit(f'Set {saved_key} to {allowed} in {path}, or pass {option}.')
-    if os.environ.get('AI_INSTALL_NON_INTERACTIVE') == '1':
-        print(f'{label}: {saved} (non-interactive; use {option} to change it).')
-        return saved
-    try:
-        with open('/dev/tty', 'r') as terminal_in, open('/dev/tty', 'w') as terminal_out:
-            while True:
-                print(f'{label}, {allowed} [{saved}]? ',
-                      end='', file=terminal_out, flush=True)
-                answer = terminal_in.readline()
-                if not answer:
-                    raise EOFError
-                choice = answer.strip().lower() or saved
-                if choice in choices:
-                    return choice
-                print(f'Enter {allowed}.', file=terminal_out, flush=True)
-    except (OSError, EOFError):
-        raise SystemExit(f'A terminal is required to choose {saved_key}. Use --non-interactive for unattended installation.')
-
-
-llama_source = choose_setting('llama.cpp GPU image', ('local', 'rdna-boosts'), 'LLAMA_CPP_IMAGE_SOURCE',
-                              '--llama-image', os.environ.get('AI_INSTALL_LLAMA_IMAGE', ''))
-requested_backend = os.environ.get('AI_INSTALL_LLAMA_BACKEND', '')
-if llama_source == 'rdna-boosts':
-    if requested_backend == 'vulkan':
-        raise SystemExit('RDNA Boosts uses ROCm. Choose --llama-image local for Vulkan.')
-    llama_backend = 'rocm'
-    print('RDNA Boosts uses the published ROCm GPU image. Source revisions apply only to local builds.')
-else:
-    llama_backend = choose_setting('llama.cpp GPU backend', ('rocm', 'vulkan'), 'LLAMA_CPP_BACKEND',
-                                   '--llama-backend', requested_backend)
-small_device = choose_setting('Small model device', ('cpu', 'gpu'), 'LLAMA_CPP_SMALL_DEVICE',
-                              '--small-device', os.environ.get('AI_INSTALL_SMALL_DEVICE', ''))
-
-wan_video = choose_setting('Local Unsloth Wan FP8 video generation (15.70 GB)', ('off', 'on'), 'WAN_VIDEO',
-                           '--wan-video', os.environ.get('AI_INSTALL_WAN_VIDEO', ''))
+# Upgrade the legacy disabled and chat-only profiles to the default image model.
+saved_profile = values["PAITON_PROFILE"]
+profile = os.environ.get("AI_INSTALL_PAITON") or ("turbo" if saved_profile in ("off", "chat") else saved_profile)
+revision = os.environ.get("AI_INSTALL_PAITON_REF") or values["PAITON_REF"]
 
 
 def prompt_secret(name, default, empty_action):
@@ -141,12 +100,6 @@ hf_token = prompt_secret('HF_TOKEN', hf_token, 'keep the saved value' if hf_toke
 strong_secret("GRAFANA_ADMIN_PASSWORD", password, 16)
 # Fail before changing any credentials when an existing encrypted DB needs migration.
 grafana_secret = grafana_key(root, values.get("GRAFANA_SECRET_KEY", ""))
-saved_comfy_password = values.get("COMFYUI_AUTH_PASSWORD", "")
-comfy_password = prompt_secret(
-    "COMFYUI_AUTH_PASSWORD (minimum 24 characters)", saved_comfy_password,
-    "keep the saved value" if saved_comfy_password else "generate a password",
-) or secrets.token_hex(24)
-strong_secret("COMFYUI_AUTH_PASSWORD", comfy_password, 24)
 # Backfill newly introduced deployment variables without overwriting saved values.
 # Compose parses both files, so quoted values and precedence follow Compose rules.
 template_names = re.findall(r'^([A-Z][A-Z0-9_]*)=', (source/'.env.example').read_text(), re.M)
@@ -157,6 +110,8 @@ if values.get('DEFAULT_MODELS') == '["ai-stack-allround"]':
     updates['DEFAULT_MODELS'] = 'ai-stack-allround'
 # Preserve existing router tuning while renaming its deployment variables.
 for new_name, old_name in (
+    ('PAITON_PARALLEL', 'LLAMA_CPP_PARALLEL'),
+    ('PAITON_SHM_SIZE', 'LLAMA_CPP_SHM_SIZE'),
     ('LLAMA_CPP_SMALL_CTX_SIZE', 'LLAMA_CPP_IMAGE_CTX_SIZE'),
     ('LLAMA_CPP_SMALL_THREADS', 'LLAMA_CPP_IMAGE_THREADS'),
 ):
@@ -170,22 +125,19 @@ for name, previous in (('PLAYWRIGHT_SHM_SIZE', '512m'), ('OPENWEBUI_SHM_SIZE', '
 for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
     if values.get(name) == '512':
         updates[name] = '1024'
+updates.update({'PAITON_PROFILE': profile, 'PAITON_REF': revision})
+if values.get("COMPOSE_FILE", "") not in ("", "docker-compose.yml", "docker-compose.yml:compose.gpu.yml"):
+    raise SystemExit("Review custom COMPOSE_FILE before installing Paiton.")
+updates["COMPOSE_FILE"] = "docker-compose.yml:compose.gpu.yml"
 updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host, 'PUBLIC_ALIAS_ORIGINS': alias_origins,
            'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
-           'GRAFANA_SECRET_KEY': grafana_secret, 'COMFYUI_AUTH_PASSWORD': comfy_password,
-           'LLAMA_CPP_SMALL_DEVICE': small_device, 'WAN_VIDEO': wan_video,
-           'LLAMA_CPP_IMAGE_SOURCE': llama_source, 'LLAMA_CPP_BACKEND': llama_backend,
+           'GRAFANA_SECRET_KEY': grafana_secret,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX'],
            'LLAMA_CPP_REF': os.environ['AI_INSTALL_REF'] or values['LLAMA_CPP_REF']})
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.
 if values.get('IMAGE_GENERATION_MODEL') == 'flux2-dev-Q4_K_M.gguf' and values.get('IMAGE_SIZE') == '1104x1472':
     updates['IMAGE_SIZE'] = '1024x1024'
-for image_key, previous in (
-    ('IMAGE_GENERATION_MODEL', ('flux2-dev-Q4_K_M.gguf', 'qwen-image-2512-Q4_K_M.gguf', 'qwen-image-2.1-Q4_K_M.gguf')),
-    ('IMAGE_EDIT_MODEL', ('qwen-image-edit-2511-Q4_K_M.gguf', 'qwen-image-2.1-Q4_K_M.gguf')),
-):
-    if values.get(image_key) in previous:
-        updates[image_key] = 'Qwen-Image-2.1-FP8.safetensors'
+validate_paiton({**values, **updates})
 updates['HF_TOKEN'] = hf_token
 search_secret = values.get('SEARXNG_SECRET', '')
 updates['SEARXNG_SECRET'] = (secrets.token_hex(32)
@@ -220,7 +172,7 @@ updated = '\n'.join(lines) + '\n'
 # Retain this marker across interrupted installs until consumers are recreated.
 if old_key and old_key != key:
     (root/'.installer-recreate-required').touch(mode=0o600)
-    print('llama.cpp API key rotated. Update external API clients; managed WebUI connections are synchronized at startup.')
+    print('Model API key rotated. Update external API clients; managed WebUI connections are synchronized at startup.')
 if updated != original:
     backup = path.with_name('.env.backup-' + datetime.datetime.now().strftime('%Y%m%d%H%M%S%f'))
     shutil.copyfile(path, backup); backup.chmod(0o600)
@@ -228,7 +180,7 @@ if updated != original:
     temporary.touch(mode=0o600); temporary.write_text(updated); temporary.chmod(0o600)
     temporary.replace(path)
 path.chmod(0o600)
-write_comfyui_auth(root, values.get('COMFYUI_AUTH_USER', 'comfyui'), comfy_password)
+secret.parent.mkdir(parents=True, exist_ok=True)
 if not secret.exists() or old_key != key:
     secret.touch(mode=0o600); secret.chmod(0o600); secret.write_text(key + '\n')
 certdir.mkdir(parents=True, exist_ok=True)

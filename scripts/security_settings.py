@@ -1,12 +1,7 @@
 """Installer security checks. Never print credential values."""
 import hashlib
-import os
-from pathlib import Path
-import re
 import secrets
 import sqlite3
-import subprocess
-import tempfile
 
 # Non-secret fingerprints preserve rejection/migration of historical examples.
 # No usable example credential is stored in this source file.
@@ -63,25 +58,3 @@ def grafana_key(root, configured):
                         if con.execute(f"SELECT 1 FROM {quoted} WHERE {col} IS NOT NULL AND CAST({col} AS TEXT) NOT IN ('', '{{}}', 'null') LIMIT 1").fetchone():
                             raise ValueError("Existing Grafana database contains encrypted settings. Migrate its original secret_key before setting GRAFANA_SECRET_KEY; no credentials have been changed")
     return secrets.token_hex(32)
-
-
-def write_comfyui_auth(root, username, password):
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username):
-        raise ValueError("COMFYUI_AUTH_USER must contain only letters, digits, dot, underscore or hyphen")
-    strong_secret("COMFYUI_AUTH_PASSWORD", password, 24)
-    result = subprocess.run(["htpasswd", "-niB", "-C", "12", username],
-                            input=password + "\n", text=True, capture_output=True, check=True)
-    path = root / "config/nginx/comfyui.htpasswd"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".comfyui-auth-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w") as output:
-            output.write(result.stdout)
-            output.flush()
-            os.fsync(output.fileno())
-        # Official nginx image: worker UID/GID 101. The root master also reads it.
-        os.chown(temporary, 0, 101)
-        os.chmod(temporary, 0o640)
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)

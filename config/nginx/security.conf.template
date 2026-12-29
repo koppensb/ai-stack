@@ -20,9 +20,3 @@ map $api_cors_origin $api_cors_headers {
     "" "";
     default "Authorization, Content-Type";
 }
-
-map $http_origin $comfyui_origin_allowed {
-    default 0;
-    "" 1;
-    include /etc/nginx/generated/comfyui-origins.map;
-}

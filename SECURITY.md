@@ -7,45 +7,31 @@ and permissions are deliberately unchanged by this update.
 
 ## Applying this update
 
-Use the source installer with `--update-files`. Deploy the whole manifest, not only
-`nginx.conf` or Compose: NGINX now also needs `security.conf.template` and the locally
-generated `config/nginx/comfyui.htpasswd`. Recreate services after environment changes.
-The setup is validated for Open WebUI's 0.12.0 configuration/group APIs; test later
-versions before changing the deployment image.
-
-The installer generates missing ComfyUI and Grafana secrets. It never prints their
-values. Read them only from the root-protected deployed `.env`; do not paste them
-into shell command lines or logs.
+Use the source installer with `--update-files` and review the pinned upstream
+Paiton commit before deployment. Its launcher runs as root at install time.
+Keep the generated GPU configuration and installed image lock together.
+Retain existing credentials, certificate files and databases. Keep secrets
+out of shell history, logs and support requests.
 
 ## Model network access
 
-Only NGINX, Open WebUI, Prometheus and llama-metrics-discovery share a
-bridge with the main router. Only Open WebUI shares one with Small. Neither
-router publishes port 8000. NGINX still proxies `/v1/` and the public
-`/health` endpoint to the main router only.
+Only the gateway publishes ports. It routes `/v1/` and `/health` to the Big
+proxy. The worker checks the Bearer key for inference, model discovery and
+metrics. The public health endpoint carries supervisor state only. The gateway
+blocks `/metrics`. Prometheus uses the protected model key on its own bridge.
 
-Bridge membership allows connections in both directions. Keep API key
-checks enabled even on internal networks. Each router has a dedicated
-outbound bridge for model downloads. These bridges allow general outbound
-traffic, including reachable LAN destinations, without a Hugging Face
-allowlist. Both routers still have access to the same model files.
+The raw Paiton servers run with loopback only. Their sleep, wake and native
+inference ports must stay private. Each proxy has a separate socket volume.
+The private image proxy relies on its isolated network with WebUI and has no
+separate API key. Keep all other services off that network. WebUI enforces
+account, feature and provider permissions. Remove old external firewall or
+forwarding rules for port 8444.
 
-## ComfyUI
-
-Port 8444 stays LAN-accessible and requires HTTPS Basic authentication.
-`COMFYUI_AUTH_USER` defaults to `comfyui`; `COMFYUI_AUTH_PASSWORD` defaults to a
-random 48-character hexadecimal password when left empty. Interactive installation
-prompts for it with hidden input (minimum 24 characters). Press Enter to keep an
-existing value or generate a new one when none is saved. `--non-interactive` skips
-the prompt and retains the same keep/generate behavior. The proxy stores only
-a bcrypt hash, mode 0640, root:101 (official NGINX worker group). Custom NGINX
-images with a different worker group require matching file ownership.
-
-Open WebUI still calls ComfyUI over the internal Docker network without this
-browser password. Changing the proxy password does not change image workflows.
-Rerun the installer after changing it. Direct browser origins must use HTTPS, a
-configured primary or alias host and `COMFYUI_HTTPS_PORT`. Foreign Origin headers
-are rejected.
+Small accepts the model key on its dedicated WebUI network and has a separate
+outbound bridge for model access. Both GPU workers use preloaded caches.
+The optional HF token is passed to the Paiton download commands and Small.
+It is excluded from GPU worker environments, generated launch commands and
+the image inventory. Use a scoped download token and protect the root-only `.env`.
 
 ## Terminal group
 
@@ -76,10 +62,10 @@ is not a token-revocation operation.
 
 New service keys use cryptographic randomness. The installer rejects known
 examples (recognized by SHA-256 fingerprints), short or excessively repetitive keys; this is a format check, not proof
-of entropy. It checks both llama.cpp key sources and rotates the obsolete bundled
+of entropy. It checks both model key sources and rotates the obsolete bundled
 example value. Real mismatched keys are rejected rather than guessed. The file
 secret, `.env` and managed WebUI provider credentials are kept aligned. External
-API clients must receive a newly rotated llama.cpp key separately.
+API clients must receive a newly rotated model key separately.
 
 Do not rotate `WEBUI_SECRET_KEY` casually: preserve the original value for existing
 Open WebUI databases. Missing originals cause the installer to stop before writing
@@ -119,7 +105,7 @@ NGINX replaces client-supplied X-Forwarded-For with the immediate client IP. The
 current design assumes NGINX is the outermost proxy. If another trusted proxy is
 added, configure and validate its real-IP trust boundary explicitly.
 
-Both HTTPS listeners offer the hybrid TLS 1.3 group `X25519MLKEM768` using
+The HTTPS listener offers the hybrid TLS 1.3 group `X25519MLKEM768` using
 the official `nginx:stable-trixie` image and Debian's OpenSSL 3.5. It combines
 X25519 and ML-KEM-768 for key exchange. Certificate authentication still uses
 the deployed certificate's signature algorithm. Classical TLS 1.3 groups and
@@ -127,7 +113,7 @@ the existing TLS 1.2 ECDHE cipher suites remain available.
 
 To verify a deployed listener, run these handshakes from an OpenSSL 3.5+
 client. Replace the hostname and supply your CA via `-CAfile` if needed.
-Repeat on the ComfyUI port and for the internal name. Check the protocol and
+Repeat for the internal name. Check the protocol and
 peer key exchange group in the output.
 
 ```bash
@@ -158,7 +144,7 @@ pulling disabled. Manual commands must also include this override to use the loc
 
 ```bash
 cd /opt/ai-stack
-sudo docker compose -f docker-compose.yml -f compose.image-lock.json up -d --no-build --pull never
+sudo docker compose -f docker-compose.yml -f compose.gpu.yml -f compose.image-lock.json up -d --no-build --pull never
 ```
 
 Build/pull steps in a deliberate installer update use the configured source refs
@@ -195,11 +181,11 @@ host and both application images maintained through deliberate installer updates
 Before exposing the updated services, verify on the host:
 
 - `nginx -t` inside the recreated NGINX container and Compose health checks.
-- ComfyUI without/wrong credentials returns 401; correct credentials work, including
-  its WebSocket. A foreign Origin is rejected.
-- `/v1/models` without/wrong API key is rejected by llama.cpp; a valid key works.
+- Check that no image server is published and only the WebUI service shares
+  the internal image proxy network.
+- `/v1/models` without/wrong API key is rejected by Paiton; a valid key works.
   A foreign browser Origin returns 403; permitted OPTIONS receives the exact origin.
-- WebUI login, native tools, image workflows, streaming and microphone work.
+- WebUI login, native tools, image generation and editing, streaming and microphone work.
 - A normal user outside the terminal group cannot list/use the terminal; a group
   member can. Confirm the public grant is gone in saved Integrations settings.
 - Grafana login cookies include Secure, and existing configured data sources work.

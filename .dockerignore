@@ -2,8 +2,7 @@
 # the build; local credentials, model weights and runtime data must stay outside
 # the build context. Add explicit exceptions if a future Dockerfile needs COPY.
 **
-!comfyui_rocm.dockerfile
-!llama_cpp_rocm.dockerfile
+!llama_cpp_cpu.dockerfile
 !openwebui_pandoc.dockerfile
 !playwright.dockerfile
 !config/
@@ -12,12 +11,3 @@ config/**
 config/playwright/**
 !config/playwright/server.json
 !config/playwright/healthcheck.py
-!config/comfyui/
-config/comfyui/**
-!config/comfyui/unsloth_qwen_image.py
-!config/comfyui/unsloth_wan/
-config/comfyui/unsloth_wan/**
-!config/comfyui/unsloth_wan/__init__.py
-!config/comfyui/unsloth_wan/checkpoint.py
-!config/comfyui/unsloth_wan/runtime.py
-!config/comfyui/unsloth_wan/vaapi.py

@@ -1,22 +1,46 @@
 # Install the AI stack on Ubuntu
 
-Requirements: Ubuntu amd64 with systemd and an AMD GPU visible to the host/VM.
-A working AMD driver and `rocminfo` can be prepared manually or bootstrapped with
-`--install-gpu-driver` on the supported systems described below. Internet access
-and sufficient disk space for ROCm images, model weights and downloads are required.
+Use Ubuntu amd64 with systemd, one Radeon AI PRO R9700 (gfx1201, 32 GiB),
+a working driver and `rocminfo`. The optional driver bootstrap below has its
+own Ubuntu and kernel requirements. Prepare Internet access and disk space
+for both Paiton caches, the Small model, containers, builds and backups.
 
-Copy the complete source directory to the GPU host, then run:
+## Install or upgrade
+
+Work from the complete source checkout outside `/opt/ai-stack`. Review a
+[paiton-vllm-plugin](https://github.com/Eliovp-BV/paiton-vllm-plugin) revision
+containing `models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh`. The installer
+executes that launcher as root and requires its full lowercase commit SHA.
+Use the revision you tested. A moving branch name is rejected.
 
 ```bash
-sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50
+read -r -p 'Reviewed Paiton commit: ' PAITON_REF
+sudo bash install_ai_stack.sh --host 192.168.1.50 --paiton turbo --paiton-ref "$PAITON_REF"
 ```
 
-Replace the address with your host's IP or DNS name. The script defaults to its
-own directory as source; `--source /path/to/ai-stack` selects another source.
-Deployment is fixed to `/opt/ai-stack`.
+Replace the IP with your primary name or address. For an existing installation,
+back up `/opt/ai-stack`, including `.env`, keys, certificates, databases and
+the generated Compose files. Schedule downtime and let current jobs finish.
+If the deployment already has your tested Paiton commit and profile, run
 
-For file responsibilities, configuration precedence, and workflow formats, see
-[CONFIGURATION.md](CONFIGURATION.md).
+```bash
+sudo bash install_ai_stack.sh --update-files
+```
+
+Otherwise pass `--paiton-ref "$PAITON_REF"` as well. Choose `--paiton original`
+for the original image model or `--paiton turbo` for the faster profile.
+Fresh installations and former `off` or `chat` profiles use `turbo` by default.
+Small now always runs on CPU. Existing chat clients retain `Big`, `/v1` and
+the deployed model key. Retire any firewall rule for the former port 8444.
+
+`--update-files` saves changed and retired managed files in
+`.installer-backups/<timestamp>-<pid>/`. Before starting the new services the
+installer removes only the retired inference containers in the `ai-stack` project
+and handles the older terminal migration described below. Old model files, outputs,
+credentials, unrelated containers and Docker images are retained. The installer
+does not reclaim their disk space. Open WebUI migrates managed connections, the
+image preset and the retired video integration. Review any custom integrations
+that pointed at a retired service. See [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Use internal and external names
 
@@ -29,137 +53,35 @@ sudo bash install_ai_stack.sh --update-files --host ai.example.com --host-aliase
 ```
 
 Set up DNS in each network so clients reach the gateway under their chosen name.
-Open WebUI, the API and Grafana use port 8443 on each name. ComfyUI uses
-`COMFYUI_HTTPS_PORT` (default 8444). The installer saves the aliases in
+Open WebUI, the API and Grafana use port 8443 on each name. The installer saves the aliases in
 `PUBLIC_ALIAS_ORIGINS`. Omitting the option reuses them, supplying a new list
 replaces them, and `--host-aliases ''` removes them.
 
 A fresh self-signed certificate covers every configured name and IPv4 address.
 If the deployed certificate lacks a name, place a certificate covering all names
 and its matching key in `/opt/ai-stack/config/nginx/certs/` before adding aliases. The installer
-checks the existing certificate and stops if a name is missing. Both HTTPS listeners
-support hybrid TLS 1.3 key exchange. See [SECURITY.md](SECURITY.md) for handshake checks.
-
-## Choose the llama.cpp GPU image
-
-On installation and update, the installer offers `local` (the existing stack
-build) and `rdna-boosts`. Enter keeps the saved choice. New installations and
-older configurations without a selection default to `local`. An explicit
-`--llama-image` skips this prompt. Unattended runs reuse the saved selection.
-
-```bash
-# Switch an existing installation to the published ROCm image
-sudo bash install_ai_stack.sh --update-files --llama-image rdna-boosts
-
-# Switch back to the local build (choose rocm or vulkan)
-sudo bash install_ai_stack.sh --update-files --llama-image local --llama-backend rocm
-```
-
-RDNA Boosts pulls `ghcr.io/stew675/llama-cpp-rdna-boosts:rocm-10.2` for Big
-and for Small in GPU mode. Selecting it also switches a saved Vulkan backend
-to ROCm. Small in CPU mode uses the native local build from `LLAMA_CPP_REF`.
-Both choices use the existing presets, API keys and model cache. Installer
-updates refresh the selected image and lock its local identity for systemd.
-See the [publisher's container documentation](https://github.com/stew675/llama-cpp-rdna-boosts/blob/main/CONTAINERS.md).
-
-## Choose the llama.cpp GPU backend
-
-With the local image, the installer asks which backend to build for Big and for Small when Small
-runs on the GPU. Press Enter to accept the saved choice. New installations
-and deployments without `LLAMA_CPP_BACKEND` default to `rocm`.
-`--non-interactive` uses the saved value or the default.
-
-An explicit `--llama-backend` selection skips the backend prompt.
-
-```bash
-# New installation with Vulkan
-sudo bash install_ai_stack.sh --host 192.168.1.50 --llama-backend vulkan
-
-# Switch an existing installation using the updated source tree
-sudo bash install_ai_stack.sh --update-files --llama-backend vulkan
-```
-
-Use `--llama-backend rocm` to switch back. The installer saves the choice in
-`/opt/ai-stack/.env`, builds the images and checks that llama.cpp lists a GPU
-using the chosen backend before refreshing the image lock. Both backends use
-the same model cache. Small in CPU mode uses its native CPU build. ComfyUI
-uses ROCm-enabled PyTorch in both configurations, so the AMD driver,
-`rocminfo` and AMD Container Toolkit prerequisites apply to both.
-
-Local builds use the upstream llama.cpp revision in `LLAMA_CPP_REF`.
-On an existing deployment, run the updated installer with `--update-files`
-to rebuild the images and refresh the boot image lock.
-
-## Choose the Small model device
-
-The interactive installer asks whether to run `Small` on `cpu` or `gpu`.
-Press Enter to keep the saved choice. The initial default is `gpu`, preserving
-existing deployment behavior. With `--non-interactive`, the installer uses
-`LLAMA_CPP_SMALL_DEVICE` from the deployed `.env`, or the default for a new
-installation. It prints the selected device when skipping the prompt.
-Use `--small-device cpu` or `--small-device gpu` to override the saved choice
-explicitly, including with `--non-interactive`. An explicit choice skips the
-device prompt. The rest of the stack still requires an AMD GPU.
-
-On an existing deployment, run the updated installer with `--update-files` to
-install the new Compose configuration and choose the device. For later device
-changes, rerun the installer to build and lock the matching image. CPU mode
-compiles native instructions for the inference host or VM, so build it on
-that machine.
-
-llama.cpp selects Big's context size when it loads the model. Older deployments
-may keep `LLAMA_CPP_BASE_CTX_SIZE` and `LLAMA_CPP_CTX_SIZE` in their saved
-`.env`. These entries are ignored. Small uses `LLAMA_CPP_SMALL_CTX_SIZE` in
-both device profiles (default 32,768 tokens). Recreate `llama-cpp-small`
-after changing this value.
+checks the existing certificate and stops if a name is missing. The HTTPS listener
+supports hybrid TLS 1.3 key exchange. See [SECURITY.md](SECURITY.md) for handshake checks.
 
 ## What the installer does
 
-1. Checks Ubuntu and source completeness, optionally installs missing GPU packages,
-   and verifies host GPU access (pausing for a reboot when needed).
-2. Installs base packages, Docker Engine, Compose, Buildx and AMD Container Toolkit.
-3. Configures the AMD runtime, restarting Docker if required.
-4. Copies only manifest-listed build/runtime files and prepares persistent directories and permissions.
-5. Generates missing credentials, a SearXNG secret, an Open Terminal API key and a self-signed TLS certificate.
-6. Builds llama.cpp, ComfyUI and the Open WebUI Pandoc derivative, derives the
-   browser version from that WebUI image, builds the matching isolated Playwright
-   service, pulls other images, then checks llama.cpp GPU
-   visibility and performs a small computation in the ComfyUI ROCm container.
-   A disposable browser/proxy project checks the WebUI client's protocol,
-   JavaScript, active Chromium sandbox and public/private network access before
-   the new image lock is written. These checks also run with `--no-start`.
-7. Downloads every chat preset from `config/llama-cpp/models.ini`, including MTP
-   heads and automatically selected vision projectors, into `data/llama-cpp`.
-8. Downloads the shared Unsloth Qwen-Image-2.1 FP8 model, Qwen3-VL FP8 text/vision
-   encoder and Qwen Image 2.1 VAE into `data/comfyui/models`. When selected, the
-   installer also downloads the Wan video weights, tokenizer and pipeline configuration.
-9. Recreates services, waits for readiness, checks ComfyUI GPU access and the selected
-   workflow schemas, configures Open WebUI connections, and validates Prometheus.
-10. Enables automatic model-preset initialization after admin signup and systemd autostart.
-
-The main router exposes only `Big`, shared by Coding, Allround and
-Creativ; workspace display names are configured separately.
-On a new installation, create the first Open WebUI administrator. The four additional
-models (Coding, Allround, Creativ, Image Generation) are created automatically,
-normally within five seconds. Refresh the browser afterwards. Original models
-remain unchanged. Completion is saved in the database, so later restarts preserve
-your edits. No manual script invocation is needed. To explicitly reapply defaults,
-see the model presets section in README.md.
-
-Downloads populate the disk caches. When the routers start, each loads its
-bundled preset (Big or Small). The coordinator can unload idle main-router
-models when ComfyUI needs VRAM and can release idle ComfyUI models.
-See the README for the polling and concurrency limits.
-
-The package setup follows [Docker's Ubuntu instructions](https://docs.docker.com/engine/install/ubuntu/)
-and [AMD's runtime guide](https://instinct.docs.amd.com/projects/container-toolkit/en/latest/container-runtime/quick-start-guide.html).
-Unavailable packages or images stop installation; another Ubuntu release is not
-silently substituted.
+1. Check the host, retain credentials and validate the hardware target,
+   profile, sizes and pinned revision. Deploy the allowlisted files.
+2. Fetch the pinned launcher into a temporary directory. Prepare Muse weights and
+   the Qwen Image cache with the optional HF token. Inspect the offline launcher
+   plan and create `compose.gpu.yml` for two isolated AMD workers.
+3. Resolve the Small source commit into `compose.install.yml`. Build Small,
+   Open WebUI and its matching Playwright browser. Pull the supporting images.
+4. Verify browser isolation and run a PyTorch kernel in each GPU image. Record
+   installed image identities and prefetch Small. Normal boots use local images.
+5. Unless `--no-start` is set, recreate the stack, wait for health checks, test
+   NGINX and image model discovery, migrate WebUI settings, restart WebUI,
+   validate Prometheus and enable `ai-stack.service`.
 
 ## Optional host GPU driver installation
 
 ```bash
-sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --install-gpu-driver
+sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --paiton-ref "$PAITON_REF" --install-gpu-driver
 ```
 
 Without this flag, an interactive run offers installation when GPU setup is
@@ -186,8 +108,8 @@ Automatic bootstrap currently covers this deliberate subset of the
 PCI IDs identify GPU families and can cover several board variants; the later
 runtime checks still have to pass. Other GPUs, APUs, Ubuntu releases and custom
 kernels require manual preparation. An unsupported additional AMD display device
-also blocks automatic installation. The normal installer still accepts existing
-working installations. No kernel upgrade, PCI rebinding or Proxmox configuration
+also blocks automatic installation. Driver support alone does not establish Paiton support. Both GPU images
+require a single visible R9700. No kernel upgrade, PCI rebinding or Proxmox configuration
 is performed. With passthrough, run the installer **inside the Ubuntu VM**, not
 on the Proxmox host or inside a container.
 
@@ -209,7 +131,7 @@ for a run without modifying the source:
 
 ```bash
 sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 \
-  --install-gpu-driver --gpu-driver-series 31.70
+  --paiton-ref "$PAITON_REF" --install-gpu-driver --gpu-driver-series 31.70
 ```
 
 `--gpu-driver-series` selects the release; `--install-gpu-driver` authorizes
@@ -272,33 +194,26 @@ held against normal administrator-managed APT updates.
 
 After building, temporary containers verify GPU access in both application
 runtimes, including a small PyTorch matrix multiplication. These checks run with
-`--no-start` too, before model downloads. They detect runtime failures but do not
+`--no-start` too, after Paiton preparation. They detect runtime failures but do not
 replace a full chat/image inference test on the target hardware.
 
 ## Deployment contents
 
 `scripts/deployment_files.txt` is the explicit copy allowlist. The installation
 folder receives Compose, application Dockerfiles, `.dockerignore`, service
-configuration, Qwen API and native editor workflows and the runtime Python helpers,
+configuration, Paiton proxies and the runtime Python helpers,
 including the browser health check and public-only egress proxy.
 
 The installer, downloader, setup helpers, documentation, `.env.example`
 and the systemd source units remain in the source tree. The installer runs the
-downloader from source with `--root /opt/ai-stack`, streams Open WebUI setup
-helpers into the running container, and installs the service unit directly in
+downloader from source with `--root /opt/ai-stack`, executes the mounted Open WebUI setup
+helpers inside the running container, and installs the service unit directly in
 `/etc/systemd/system`. It reads the environment template from source and creates
 the deployed `.env` as before.
 
 Existing source-only files left by older installations are not removed by this
 copy step. Deployment data, secrets and backups are preserved. Keep the source
 tree available for future installs, downloads and maintenance checks.
-
-In ComfyUI, open **Workflows → ai-stack** for the bundled generation and
-reference-editing templates. The installer includes their files and Compose
-mounts them into ComfyUI's default-user workflow directory. Upload both reference
-images for editing, and use **Save As** outside the read-only managed folder to
-customize a template. These native editor files complement the API workflows
-that Open WebUI sends with each request.
 
 ## Credentials and configuration
 
@@ -314,7 +229,7 @@ key from `.env` or `config/llama-cpp/api-key.txt`. Conflicting saved keys still
 stop installation so the two values can be synchronized.
 
 `--non-interactive` uses saved values or generated defaults without a terminal.
-Credentials are kept in the root-readable `.env`; the llama.cpp key is also
+Credentials are kept in the root-readable `.env`; the shared model API key is also
 written to its protected Compose secret, with a read ACL for Prometheus.
 `WEBUI_SECRET_KEY` is passed to Open WebUI for session signing and encryption.
 The installer generates a random 32-byte hex key when the value is empty and
@@ -343,15 +258,8 @@ deployment `.env` is ignored. The one-time migration disables the legacy
 rewrite task and clears only the previous bundled template. Later changes
 under the admin image settings' Legacy section are preserved.
 
-Saved Open WebUI image settings are updated from the deployed environment and
-bundled workflows on each successful installer startup. Image enable switches,
-sizes and generation steps are respected. The known legacy FLUX model is
-migrated to Qwen. Unrelated saved Open WebUI settings remain unchanged. For web
-search, existing databases may need **Admin Settings → Web Search** set to
-`searxng` with `http://search-gateway:8080/search?q=<query>&format=json`.
-Replace an existing direct SearXNG or third-party gateway URL. The bundled private
-gateway rotates free engines and applies shared pacing/cache/cooldowns; it needs
-no API keys. The installer creates `data/search-gateway` for UID/GID 65534.
+The installer reapplies the managed image provider, task defaults and image
+switches from the deployed environment. A WebUI restart refreshes cached values.
 
 ## Options, updates and retries
 
@@ -362,12 +270,12 @@ no API keys. The installer creates `data/search-gateway` for UID/GID 65534.
 - `--update-files`: back up and replace application/configuration files from the
   source. Review local customizations first, especially `models.ini`. Backups
   reside in `.installer-backups/<timestamp>-<pid>/`. Credentials, TLS files and
-  runtime data are excluded. Obsolete files are not deleted automatically.
+  runtime data are excluded. Retired managed files are archived.
 - Without `--update-files`, missing files are added. Differing managed files
   cause an early error so an upgrade cannot silently retain stale configuration.
 - `--gfx gfx1201`: choose a GPU target detected by `rocminfo`; required when
   multiple different GPU types are detected.
-- `--llama-ref COMMIT_OR_TAG`: select the upstream llama.cpp revision for both routers.
+- `--llama-ref COMMIT_OR_TAG`: select the upstream llama.cpp revision for Small.
   The installer retains the saved revision by default (initial value `master`).
   The revision must support `llama download`, MTP downloads and the configured
   model architectures.
@@ -386,90 +294,19 @@ sudo bash /path/to/updated/ai-stack/install_ai_stack.sh --update-files
 Keep the complete source tree outside `/opt/ai-stack`; reruns require it.
 Running the installer with the deployment directory as its source is rejected.
 Recreation briefly interrupts services. A failure stops installation and leaves
-completed downloads available for a retry; there is no automatic rollback.
+completed downloads available for a retry.
 
-After adding chat presets, prefetch them without rerunning the full installer:
-
-```bash
-cd /opt/ai-stack
-sudo python3 /path/to/ai-stack/scripts/download_models.py --root /opt/ai-stack --plan
-sudo python3 /path/to/ai-stack/scripts/download_models.py --root /opt/ai-stack
-```
-
-The plan is offline. The second command uses the built llama.cpp image and the
-same bind-mounted cache as the router, then downloads the image assets. It
-resolves paths and environment through Compose. A configured image model that
-differs from the bundled manifest fails explicitly. Custom image workflows need
-a corresponding download manifest. The plan lists immutable URLs, byte sizes and SHA-256
-digests. Each run verifies existing image files, resumes interrupted downloads
-and replaces a mismatched file only after verifying its replacement.
-If curl reports an HTTP/2 framing or stream error (16 or 92), the downloader
-retries the affected file over HTTP/1.1 from its saved byte offset. If the
-transfer still fails, keep the `.part` file and rerun the installer.
-
-## Optional BF16 N-gram table for Qwen4
-
-Run this helper manually from the source checkout on the GPU host. It targets
-`/opt/ai-stack` by default. The installer and boot service never run it.
-Big must use `unsloth/Qwen4-35B-A3B-GGUF` and a llama.cpp build with `--ple`.
+Check the offline plan from the source directory without starting Docker.
 
 ```bash
-sudo python3 scripts/enable_qwen4_bf16.py --plan
-sudo python3 scripts/enable_qwen4_bf16.py
+python3 scripts/download_models.py --plan --paiton turbo
 ```
 
-The plan only checks the preset. The second command downloads the
-[BF16 table](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/blob/main/engram/README.md)
-to `data/llama-cpp/engram/` (40.96 GB additional disk space). Rerun to resume
-a partial download or reuse a verified file. After checking size and SHA-256,
-the helper backs up the main `models.ini` beside the original and adds `ple`
-and `override-tensor = per_layer_token_embd=CPU` to `[Big]` if missing.
-Conflicting settings stop the operation. Allow for the larger table in system RAM.
-
-To apply the change, recreate only the main router when ready. This interrupts
-active requests on that router.
-
-```bash
-cd /opt/ai-stack
-sudo docker compose --project-name ai-stack --env-file .env \
-  -f docker-compose.yml -f compose.image-lock.json \
-  up -d --no-deps --force-recreate --no-build --pull never llama-cpp
-```
-
-Restore the printed backup and recreate the router to undo the change.
-The installer treats the edited preset as a local customization. After an
-upgrade with `--update-files`, rerun the helper to reapply it.
-
-## Optional local video generation
-
-Choose **on** at the Wan video prompt, or enable it when updating an existing host:
-
-```bash
-sudo bash install_ai_stack.sh --update-files --wan-video on
-```
-
-Fresh installations default to `off`. Reruns offer the saved `WAN_VIDEO` choice.
-For unattended runs, combine `--wan-video on|off` with `--non-interactive`.
-Enabling downloads 15.70 GB (14.62 GiB) into
-`data/comfyui/models/diffusers/Wan2.2-TI2V-5B-FP8/`. The transformer, text
-encoder, VAE, tokenizer and pipeline configuration come from the same
-SHA-256-verified Unsloth release. An upgrade from the previous GGUF workflow
-needs this additional disk space. Reruns reuse verified FP8 package files.
-The update rebuilds ComfyUI with the Wan node and migrates stock Open WebUI
-video workflows and field mappings. Customized connections retain their graphs.
-Use `python3 scripts/download_models.py --plan --wan-video on` for the offline manifest.
-`--no-start` prefetches weights and defers the database change until WebUI starts.
-The installer checks the built WebUI image for its native ComfyUI video adapter,
-tests FP8 weight conversion and BF16 multiplication, then encodes and decodes
-an eight-frame H.264 VAAPI test clip through the ComfyUI MP4 export path.
-The encoder uses `/dev/dri/renderD128` inside the ComfyUI container by default.
-Set `WAN_VAAPI_DEVICE` in the deployment `.env` if the GPU uses another render node.
-The installer checks the active workflow schemas once services start. Open WebUI 0.13.5 includes the adapter.
-
-To disable the local video connections, rerun with `--wan-video off`. This retains
-the weights, generated clips and connection settings. Custom video providers and
-group grants are preserved. For first use and a GPU render check, see
-[Local video generation](README.md#local-video-generation).
+The plan lists the chosen image profile and Small preset. The installer calls
+`prepare_paiton.py` for GPU downloads. Running `download_models.py` without
+`--plan` only prefetches Small using the prepared deployment. A failed
+installation has no automatic rollback. Fix the issue and rerun with the
+same source and settings. Do not start a partially prepared deployment.
 
 ## Open Terminal
 
@@ -512,61 +349,22 @@ remain. Runtime verification requires the deployment host.
 
 ## Access and operations
 
-- Open WebUI: `https://<host>:8443/`
-- Grafana: `https://<host>:8443/grafana/` (user `admin`)
-- ComfyUI: `https://<host>:8444/` (or `COMFYUI_HTTPS_PORT`)
-
-The self-signed certificate causes a browser warning. Ports 8080, 8443 and the
-ComfyUI HTTPS port bind to all host addresses. ComfyUI requires the separate
-`COMFYUI_AUTH_USER` / `COMFYUI_AUTH_PASSWORD` credentials stored in the root-only
-`.env`. The interactive installer asks for the ComfyUI password with hidden input
-(minimum 24 characters). Enter keeps the saved value or generates a password when
-none exists. `--non-interactive` keeps/generates it without asking. Restrict network
-access to the intended LAN/VPN clients.
+Open `https://HOST:8443/` for WebUI and `https://HOST:8443/grafana/` for
+monitoring. Port 8080 redirects to HTTPS. Restrict both published ports to
+trusted networks. Only Big is served through `https://HOST:8443/v1`.
 
 ```bash
 cd /opt/ai-stack
-sudo docker compose -f docker-compose.yml -f compose.install.yml ps
-sudo docker compose -f docker-compose.yml -f compose.install.yml logs -f
-sudo systemctl status ai-stack
+sudo docker compose config --quiet
+sudo docker compose ps -a
+sudo docker compose logs -f paiton-chat paiton-image
 ```
 
-The build override pins the source revisions used by local builds.
-The shared `ai-stack.service` starts installed images with `--no-build --pull
-never`; boot performs no model prefetch. Shutdown stops containers and preserves
-data. Updates and downloads are performed explicitly through the installer.
-
-## Validation scope
-
-No standalone regression-test scripts are kept in the repository. Compose
-validation checks resolved service configuration; it does not prove live API
-compatibility or inference correctness. The installer performs live
-readiness, GPU visibility, workflow-schema and Prometheus checks on the host.
-Before downloading models, the installer prints the visible ComfyUI GPU name,
-architecture, PyTorch version and HIP version. It multiplies two 32-by-32
-matrices of ones on each visible GPU, synchronizes that device, then copies the
-result to the CPU and checks that every entry equals 32. If the kernel launch
-or synchronization reports `hipErrorNoBinaryForGpu`, check the printed GPU
-target against the deployed `COMFYUI_ROCM_PYTORCH_IMAGE` and confirm
-`COMFYUI_HIP_VISIBLE_DEVICES` selects the intended device.
-Validate one chat completion, one image
-generation and one reference-image edit on the actual GPU after installation.
-Before each install or update, the installer resolves any locally built llama.cpp revision,
-latest stable ComfyUI release and GGUF node revision to commits. It builds with
-`compose.install.yml` so identical revisions can reuse Docker's cache. The
-image inventory records the built source commits. Boot uses the local image lock.
-
-## Security update
-
-Read [SECURITY.md](SECURITY.md) before upgrading an existing installation. The
-installer creates ComfyUI proxy credentials and a separate Grafana encryption
-key when safe. It rejects known example/weak secrets and refuses to invent a new
-key for existing encrypted data. Keep the original `.env` and database backups.
-After pulling/building, the installer writes `compose.image-lock.json` and
-`image-inventory.json`; normal systemd startup uses these installed image identities.
-An installer update deliberately refreshes this lock. For manual starts, append
-`-f compose.image-lock.json` to the Compose file arguments. Do not prune locked
-images until the next successful update. No vulnerability scan is implied by locking.
+The installer sets `COMPOSE_FILE=docker-compose.yml:compose.gpu.yml` for
+diagnostics in the deployment directory. For manual starts include the image
+lock as described in [SECURITY.md](SECURITY.md). Systemd already does this.
+The health checks do not generate output. Complete the [inference checks](README.md#status-and-verification)
+on the target GPU, including a reference edit and the automatic return to Big.
 
 ## Open WebUI document conversion
 
