@@ -38,9 +38,14 @@ the deployed model key. Retire any firewall rule for the former port 8444.
 installer removes only the retired inference containers in the `ai-stack` project
 and handles the older terminal migration described below. Old model files, outputs,
 credentials, unrelated containers and Docker images are retained. The installer
-does not reclaim their disk space. Open WebUI migrates managed connections, the
-image preset and the retired video integration. Review any custom integrations
-that pointed at a retired service. See [CONFIGURATION.md](CONFIGURATION.md).
+does not reclaim their disk space. Open WebUI migrates managed connections and
+the retired video integration. Review any custom integrations that pointed at a
+retired service. See [CONFIGURATION.md](CONFIGURATION.md).
+
+After the update, refresh Open WebUI and start a new **Allround** chat to test
+image creation, a reference edit and a text follow-up. The startup migration
+adds the image tools to Allround and hides the former **Image Generation**
+preset without deleting saved chats. No manual preset reset is required.
 
 ## Use internal and external names
 

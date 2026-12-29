@@ -4,7 +4,7 @@
 > machine and deployment of the Docker-based AI stack in this repository.
 
 **Big** runs Muse Glimmer on [Paiton](https://github.com/Eliovp-BV/paiton-vllm-plugin).
-**Image Generation** uses Paiton Qwen Image 2.1 for generation and reference edits.
+**Allround** uses Big for conversation and Paiton Qwen Image 2.1 for image creation and edits.
 **Small** runs Gemma on the CPU through llama.cpp. Open WebUI, Open Terminal,
 SearXNG, the search gateway, Playwright, Prometheus and Grafana remain available.
 
@@ -461,8 +461,8 @@ owns the workspace presets. Approve other users and assign terminal access separ
 
 | Client or preset | Backend | Purpose |
 | --- | --- | --- |
-| Allround, Coding, Creativ | Big | General chat, coding and writing |
-| Image Generation | Small and Qwen Image | Tool calls and still images |
+| Allround | Big and Qwen Image | General chat, web search, image generation and editing |
+| Coding, Creativ | Big | Coding and writing |
 | WebUI background tasks | Small | Titles, tags, follow-ups and search queries |
 | OpenCode or other OpenAI-compatible client | Big | `https://HOST:8443/v1` with the existing model key |
 | Grafana | Prometheus | `https://HOST:8443/grafana/` |
@@ -490,11 +490,16 @@ Set `AI_STACK_API_KEY` in the client environment to the deployment's
 
 ## Generate and edit images
 
-Choose **Image Generation** in Open WebUI and request a picture. For an edit,
-attach a single PNG, JPEG or WebP reference up to 4,194,304 pixels and describe
-the change. Keep the tool prompt within 512 characters. Generation supports
-`1024x1024` and `2048x2048`, edits use `1024x1024`. Each request can return
-one to eight images. The image API is private to WebUI.
+Stay in **Allround** in Open WebUI. Ask it to “Create a watercolor of Vienna
+at dawn” for one image, or “Write only a prompt for a watercolor of Vienna”
+for text alone. For an edit, attach one still PNG, JPEG or WebP up to 4,194,304
+pixels and specify what to change and what to keep.
+
+Allround condenses the description into a Paiton prompt of at most 512 characters,
+including spaces. This limit applies to the tool prompt, not the chat message.
+The private image API supports `1024x1024` and `2048x2048` for generation,
+`1024x1024` for edits and one to eight images per batch. WebUI uses the configured
+sizes unless the tool exposes an override.
 
 An image request pauses admission to Big while active replies finish. Big sleeps
 or stops, Qwen loads once for the batch, then the image process exits before

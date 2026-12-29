@@ -141,8 +141,8 @@ Image timings appear after a successful batch. The dashboard is provided under
 ## Model ownership and access
 
 The first administrator owns newly created workspace presets. Their stable IDs
-are `ai-stack-coding`, `ai-stack-allround`, `ai-stack-creativ`, and
-`ai-stack-image-generation`. The management marker prevents overwriting an
+are `ai-stack-coding`, `ai-stack-allround` and `ai-stack-creativ`. All three use
+Big. Small stays registered for WebUI tasks. The management marker prevents overwriting an
 unrelated model with a colliding ID. Display names are not backend API IDs.
 
 The preset helper tracks completed migrations in the database:
@@ -152,7 +152,9 @@ The preset helper tracks completed migrations in the database:
   and their base models.
 - `ai_stack.model_presets.prompt_cache_v1`: cache-only migration has been verified.
 - `ai_stack.model_presets.backend_sampling_v1`: saved sampling overrides have
-  been removed from the four managed presets and the shared task parameters.
+  been removed from the three managed presets and the shared task parameters.
+- `ai_stack.model_presets.allround_paiton_images_v1` records the verified
+  Allround image tool and prompt migration.
 
 The second marker lets older installations receive sharing without resetting
 edited prompts or sampling values. `user:*` read grants cover signed-in users;
@@ -161,13 +163,23 @@ retained. Account approval and feature-specific permissions still apply. Termina
 access is configured separately with persistent per-user workspaces.
 
 Explicitly rerunning the preset script reapplies managed prompts, names and read
-grants and clears sampling overrides from the four presets. Normal restarts skip completed migrations. A successful
+grants and clears sampling overrides from the three presets. Normal restarts skip completed migrations. A successful
 partial write is retained after failure, and the missing work is retried before
 marking the migration complete.
 
-The Paiton prompt migration replaces the known bundled image text and removes
-the retired policy by fingerprint. Edited text is retained. The installer reapplies
-managed image and task defaults explicitly. After manual changes to these defaults
+New Allround chats default to web search and image tools with native function
+calling. On upgrade, the helper appends Paiton instructions to custom Allround
+prompts once and preserves prior web search choices. Global image switches and
+user permissions still apply. The image prompt is limited to 512 characters,
+including spaces. Edits take one reference image.
+
+After verifying Allround, the helper hides the managed Small-based
+`ai-stack-image-generation` preset and replaces its ID in saved global defaults
+with Allround. Existing chat references, model parameters and grants stay intact.
+Fresh installations skip this preset. Personal selections and custom deployment
+values are unchanged.
+
+The installer reapplies managed image and task defaults explicitly. After manual changes to these defaults
 recreate WebUI with the new environment, then run in the deployment directory
 
 ```bash
@@ -188,8 +200,8 @@ The Open WebUI derivative uses Docker Hub base image `openwebui/open-webui:lates
 `OPENWEBUI_VERSION=latest`. Pin a tested release tag for reproducible upgrades.
 Open WebUI 0.12.0 compacts between
 native tool rounds as well as before a reply, keeps tool calls with their
-results, and provides separate threshold caps and retention controls. Coding,
-Allround and Image Generation already use native function calling.
+results, and provides separate threshold caps and retention controls. Coding
+and Allround use native function calling.
 
 | Setting | Default | Reason |
 | --- | --- | --- |
@@ -198,7 +210,7 @@ Allround and Image Generation already use native function calling.
 | `CONTEXT_COMPACTION_TOKEN_THRESHOLD` | `131072` | 128K trigger for normal chats |
 | `CONTEXT_COMPACTION_TOKEN_CAP` | `196608` | 192K ceiling for per-model overrides |
 | `CONTEXT_COMPACTION_RETENTION_PERCENTAGE` | `40` | Retain recent messages verbatim, aligned to conversation/tool rounds |
-| `OPENWEBUI_SMALL_COMPACTION_THRESHOLD` | `24576` | Earlier trigger for the `Small` base model and Image Generation preset |
+| `OPENWEBUI_SMALL_COMPACTION_THRESHOLD` | `24576` | Earlier trigger for the `Small` base model |
 
 The small-model threshold is a stack setting written to Open WebUI's model
 parameter `compact_token_threshold`. The cap bounds thresholds, not total prompt
@@ -247,8 +259,8 @@ docker compose exec -T openwebui python /etc/openwebui/apply_context_compaction.
 docker compose restart openwebui
 ```
 
-Check Admin Settings > Interface for the compaction settings, the Small/Image
-Generation advanced parameters for the configured threshold, and the Paiton
+Check Admin Settings > Interface for the compaction settings, the Small
+advanced parameters for the configured threshold, and the Paiton
 logs for KV cache capacity. Refresh the model list after the initial migration.
 A live check should include a long chat, a native tool loop and two concurrent
 chats. This repository's local checks do not replace that GPU-backed validation.
@@ -281,7 +293,8 @@ This caches the provider's model list, not model weights or chat responses.
 `DEFAULT_MODELS=ai-stack-allround` selects Allround for users without their own
 default. Open WebUI accepts multiple model IDs separated by commas. The installer
 and bootstrap migrate the former bundled JSON string in the deployment and
-saved WebUI settings. Custom model selections are preserved.
+saved WebUI settings. The [preset migration](#model-ownership-and-access)
+also updates saved global defaults that reference the retired managed image preset.
 
 ## Built-in faster-whisper speech recognition
 
@@ -317,7 +330,7 @@ markers are rejected. Without a marker, explicit language parameters are preserv
 missing, empty or `all` still means `de`. Cache entries include the effective language.
 
 Recreate/restart **both search-gateway and openwebui** after updating these files.
-On startup, a one-time migration appends the guidance to the four managed presets
+On startup, a one-time migration appends the guidance to the three managed presets
 and the saved query-generation prompt, preserving other settings and existing text.
 Later prompt edits are retained. Topic selection depends on model compliance;
 the gateway deterministically applies the selected marker or the German fallback.

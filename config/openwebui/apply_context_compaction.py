@@ -58,30 +58,17 @@ async def apply_compaction(models, form_type, config):
     small_threshold = int(os.environ.get("OPENWEBUI_SMALL_COMPACTION_THRESHOLD", "24576"))
     if not 0 < small_threshold <= values["chat.context_compaction.token_cap"]:
         raise ValueError("Small compaction threshold must be positive and within the global cap.")
-    targets = []
-    for model_id in ("Small", "ai-stack-image-generation"):
-        model = await resolve(models.get_model_by_id(model_id))
-        if model is None:
-            raise RuntimeError(f"Missing model {model_id}; initialize model presets first.")
-        data = model.model_dump(exclude={"access_grants"})
-        if model_id == "Small":
-            valid = model.base_model_id is None
-        else:
-            valid = (model.base_model_id == "Small" and
-                     data.get("meta", {}).get("ai_stack_managed_by") == "ai-stack-model-presets-v1")
-        if not valid:
-            raise RuntimeError(f"Refusing to change compaction for unrelated model {model_id}.")
-        data["params"] = {**(data.get("params") or {}), "compact_token_threshold": small_threshold}
-        targets.append((model_id, data))
-    # Validate both targets before writing; grants, prompts and other params survive.
-    for model_id, data in targets:
-        await resolve(models.update_model_by_id(model_id, form_type(**data)))
-        saved = await resolve(models.get_model_by_id(model_id))
-        params = saved.params if saved is not None else {}
-        if hasattr(params, "model_dump"):
-            params = params.model_dump()
-        if params.get("compact_token_threshold") != small_threshold:
-            raise RuntimeError(f"Failed to save compaction threshold for {model_id}; safe to retry.")
+    model = await resolve(models.get_model_by_id("Small"))
+    if model is None:
+        raise RuntimeError("Missing model Small; initialize model presets first.")
+    if model.base_model_id is not None:
+        raise RuntimeError("Refusing to change compaction for unrelated model Small.")
+    data = model.model_dump(exclude={"access_grants"})
+    data["params"] = {**(data.get("params") or {}), "compact_token_threshold": small_threshold}
+    await resolve(models.update_model_by_id("Small", form_type(**data)))
+    saved = await resolve(models.get_model_by_id("Small"))
+    if saved is None or saved.model_dump()["params"].get("compact_token_threshold") != small_threshold:
+        raise RuntimeError("Failed to save compaction threshold for Small; safe to retry.")
     # OWUI shares task parameters with compaction. Keep custom task settings,
     # explicitly bound output, and leave normal chat output limits untouched.
     task_params = await resolve(config.get("task.model.params")) or {}
