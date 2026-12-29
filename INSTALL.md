@@ -651,6 +651,13 @@ The Qwen worker uses the upstream
 and its own download verification. The offline plan previews model choices.
 It cannot verify an upstream launcher, network access, image tags or hardware.
 
+For authenticated Hugging Face downloads, set the optional `HF_TOKEN` in
+`/opt/ai-stack/.env` or enter it at the installer's hidden prompt. The installer
+passes it to the Muse download launcher and the temporary Qwen download
+container. The generated Paiton services and offline dry run omit the token.
+An empty value permits anonymous requests for public weights. Changing the
+saved value takes effect on the next installer run.
+
 ### Check the deployment
 
 In `/opt/ai-stack`, include the generated GPU override before the image lock

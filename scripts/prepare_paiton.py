@@ -17,6 +17,12 @@ def output(*args):
     return subprocess.check_output(args, text=True, env=ENV).strip()
 
 
+def download_env(values):
+    """Limit the Compose-resolved Hub credential to the download subprocess."""
+    token = values.get("HF_TOKEN")
+    return {**ENV, "HF_TOKEN": token} if token else ENV
+
+
 def validate(values):
     profile = values["PAITON_PROFILE"]
     if profile not in ("off", "chat", "turbo", "original"):
@@ -131,9 +137,12 @@ def worker(root, image, args, entrypoint, volumes, environment, role, values):
         service["healthcheck"] = {
             "test": ["CMD", "python3", "/opt/ai-paiton/health.py", "image"],
             "interval": "15s", "timeout": "5s", "retries": 4}
-        subprocess.run(["docker", "run", "--rm", "--pull", "never", "-v", volumes[0],
+        # Docker resolves the value by name from the client environment.
+        env = download_env(values)
+        auth = ["--env", "HF_TOKEN"] if "HF_TOKEN" in env else []
+        subprocess.run(["docker", "run", "--rm", "--pull", "never", *auth, "-v", volumes[0],
                         info["Id"], "--model", values["PAITON_PROFILE"], "--download-only"],
-                       check=True, env=ENV)
+                       check=True, env=env)
     return service
 
 
@@ -157,7 +166,7 @@ def prepare(root, values):
                     "--max-model-len", values["PAITON_CONTEXT"], "--max-num-seqs", values["LLAMA_CPP_PARALLEL"]]
         if values["PAITON_VISION"] == "true":
             launcher.append("--vision")
-        subprocess.run(launcher + ["--download-only"], check=True, env=ENV, cwd=directory)
+        subprocess.run(launcher + ["--download-only"], check=True, env=download_env(values), cwd=directory)
         plan = subprocess.check_output(launcher + ["--offline", "--dry-run"], cwd=directory,
                                        text=True, env=ENV, stderr=subprocess.STDOUT)
         chat = worker(root, *parse_launch(plan, muse), "chat", values)
