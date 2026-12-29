@@ -117,10 +117,14 @@ for new_name, old_name in (
 ):
     if new_name not in present_names and old_name in values:
         updates[new_name] = values[old_name]
-# Raise the former browser and WebUI shared-memory defaults on upgrade.
-for name, previous in (('PLAYWRIGHT_SHM_SIZE', '512m'), ('OPENWEBUI_SHM_SIZE', '256m')):
+# Upgrade only former bundled limits. Preserve operator-specific sizes.
+for name, previous, current in (
+    ('PLAYWRIGHT_SHM_SIZE', '512m', '2g'), ('OPENWEBUI_SHM_SIZE', '256m', '2g'),
+    ('NGINX_SHM_SIZE', '2g', '64m'), ('SUPPORT_SHM_SIZE', '2g', '64m'),
+    ('LLAMA_CPP_SMALL_SHM_SIZE', '16gb', '256m'),
+):
     if values.get(name) == previous:
-        updates[name] = '2g'
+        updates[name] = current
 # Upgrade Small's previous bundled defaults while retaining other saved tuning.
 for name in ('LLAMA_CPP_SMALL_CPU_BATCH_SIZE', 'LLAMA_CPP_SMALL_UBATCH_SIZE'):
     if values.get(name) == '512':
@@ -154,8 +158,26 @@ strong_secret('SEARXNG_SECRET', updates['SEARXNG_SECRET'])
 for name, value in updates.items():
     if any(c in value for c in "\n\r'"):
         raise SystemExit(f'{name}: the installer does not support line breaks or single quotes.')
-# Keep comments and unknown keys; collapse duplicate assignments for managed keys.
-retired_keys = {'LLAMA_CPP_R9700_PATCHES', 'LLAMA_CPP_UBATCH_SIZE', 'ENABLE_EVALUATION_ARENA_MODELS'}
+# Retire known non-secret settings only after migrating their effective values.
+# Keep credentials, unknown names and references used by custom dotenv expressions.
+retired_keys = {
+    'LLAMA_CPP_R9700_PATCHES', 'LLAMA_CPP_UBATCH_SIZE', 'ENABLE_EVALUATION_ARENA_MODELS',
+    'LLAMA_CPP_IMAGE_SOURCE', 'LLAMA_CPP_BACKEND', 'LLAMA_CPP_MODELS_MAX',
+    'LLAMA_CPP_PARALLEL', 'LLAMA_CPP_SHM_SIZE', 'LLAMA_CPP_SMALL_DEVICE',
+    'LLAMA_CPP_GPU_LAYERS', 'LLAMA_CPP_BATCH_SIZE', 'LLAMA_CPP_IMAGE_CTX_SIZE',
+    'LLAMA_CPP_IMAGE_THREADS', 'COMFYUI_ROCM_PYTORCH_IMAGE', 'COMFYUI_GGUF_REF',
+    'COMFYUI_HTTPS_PORT', 'COMFYUI_SHM_SIZE', 'COMFYUI_HIP_VISIBLE_DEVICES',
+    'COMFYUI_IDLE_UNLOAD_SECONDS', 'ENABLE_IMAGE_PROMPT_GENERATION',
+    'IMAGE_GENERATION_MODEL', 'IMAGE_STEPS', 'IMAGE_EDIT_MODEL', 'WAN_VIDEO',
+    'VIDEO_GENERATION_TIMEOUT', 'WAN_VAAPI_DEVICE', 'GPU_INDEX', 'VRAM_SOURCE',
+    'RESERVE_VRAM_MB', 'WAN_RESERVE_VRAM_MB', 'VRAM_THRESHOLD_PCT', 'VRAM_CHECK_INTERVAL',
+    'VRAM_COOLDOWN_SECONDS', 'VRAM_HYSTERESIS_MB', 'VRAM_HYSTERESIS_PCT',
+    'VRAM_AGGRESSIVE_FREE', 'VRAM_AGGRESSIVE_DELAY_SECONDS', 'VRAM_HTTP_TIMEOUT',
+    'VRAM_COMMAND_TIMEOUT', 'VRAM_ERROR_LOG_INTERVAL', 'VRAM_STATS_INTERVAL', 'VRAM_DEBUG',
+}
+if values.get('COMFYUI_URL') == 'http://comfyui:8188':
+    retired_keys.add('COMFYUI_URL')
+retired_keys.difference_update(re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', original))
 lines, seen = [], set()
 for line in original.splitlines():
     assignment = re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)
@@ -175,7 +197,9 @@ if old_key and old_key != key:
     print('Model API key rotated. Update external API clients; managed WebUI connections are synchronized at startup.')
 if updated != original:
     backup = path.with_name('.env.backup-' + datetime.datetime.now().strftime('%Y%m%d%H%M%S%f'))
-    shutil.copyfile(path, backup); backup.chmod(0o600)
+    with path.open('rb') as current, os.fdopen(os.open(
+            backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as saved:
+        shutil.copyfileobj(current, saved)
     temporary = path.with_name('.env.install-tmp')
     temporary.touch(mode=0o600); temporary.write_text(updated); temporary.chmod(0o600)
     temporary.replace(path)

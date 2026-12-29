@@ -3,10 +3,19 @@ import http.client
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import socketserver
 import subprocess
+import threading
 import time
+
+
+def disconnected(connection):
+    """Detect a closed proxy socket even when an upload is still buffered."""
+    events = select.poll()
+    events.register(connection, select.POLLHUP | select.POLLERR)
+    return bool(events.poll(0))
 
 
 class Process:
@@ -36,15 +45,16 @@ class Process:
             # Experimental. Some packaged entrypoints reject extra vLLM flags.
             command.append("--enable-sleep-mode")
             env["VLLM_SERVER_DEV_MODE"] = "1"
+        seconds = int(env["PAITON_START_SECONDS"])
         self.child = subprocess.Popen(command, start_new_session=True, env=env)
-        deadline = time.monotonic() + 900
+        deadline = time.monotonic() + seconds
         while self.child.poll() is None:
             try:
                 self.request("/health", timeout=2)
                 return
             except (OSError, RuntimeError, http.client.HTTPException):
                 if time.monotonic() >= deadline:
-                    raise TimeoutError("Paiton failed readiness within 900 seconds")
+                    raise TimeoutError(f"Paiton failed readiness within {seconds} seconds")
                 time.sleep(1)
         raise RuntimeError(f"Paiton exited during startup ({self.child.returncode})")
 
@@ -76,9 +86,20 @@ class Server(socketserver.ThreadingUnixStreamServer):
 
     def __init__(self, path, handler):
         Path(path).unlink(missing_ok=True)
+        # Bound outstanding inference requests independently of the socket backlog.
+        # Health, model discovery and metrics do not consume these slots.
+        self.inference_slots = threading.BoundedSemaphore(self.request_queue_size)
         super().__init__(path, handler)
         # Only the matching proxy mounts this socket volume, read-only.
         os.chmod(path, 0o666)
+
+    def run_inference(self, handler, path):
+        if not self.inference_slots.acquire(blocking=False):
+            return handler.send(429, {"error": {"message": "Paiton request queue full. Retry later."}})
+        try:
+            handler.infer(path)
+        finally:
+            self.inference_slots.release()
 
     def handle_error(self, request, client_address):
         # Never include prompts, request bodies or authentication headers in logs.

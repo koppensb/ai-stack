@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from apply_openwebui_parameters import SEARCH_LANGUAGE_POLICY
+from apply_openwebui_parameters import INTERFACE_DEFAULTS, SEARCH_LANGUAGE_POLICY
 from apply_context_compaction import COMPACTION_PROMPT
 from apply_open_terminal import terminal_connection
 
@@ -95,6 +95,7 @@ def main():
         if not all(re.fullmatch(r"https://[a-z0-9.-]+:8443", origin) for origin in origins):
             raise ValueError("PUBLIC_ALIAS_ORIGINS requires comma-separated https://HOST:8443 origins")
         os.environ["CORS_ALLOW_ORIGIN"] += ";" + ";".join(origins)
+    os.environ["DEFAULT_INTERFACE_SETTINGS"] = json.dumps(INTERFACE_DEFAULTS)
     connection = terminal_connection()
     os.environ["MACHINE_CONNECTIONS"] = json.dumps([connection])
     connection.pop("server_type")

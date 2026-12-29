@@ -11,6 +11,8 @@ import tempfile
 REPO = "https://github.com/Eliovp-BV/paiton-vllm-plugin.git"
 QWEN = "ghcr.io/eliovp/paiton-vllm-plugin:qwen-image21-mxfp4-rdna4-v1.1.0"
 ENV = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/root")}
+MAX_IMAGES = 8
+CHAT_IDLE_SECONDS = 3600
 
 
 def output(*args):
@@ -33,6 +35,9 @@ def validate(values):
         raise ValueError("Paiton supports AMD_VISIBLE_DEVICES=0 or all on a single R9700")
     if values["PAITON_HANDOFF"] not in ("sleep", "restart"):
         raise ValueError("PAITON_HANDOFF must be sleep or restart")
+    for key in ("PAITON_START_SECONDS", "PAITON_DRAIN_SECONDS", "PAITON_IMAGE_SECONDS"):
+        if not re.fullmatch(r"[1-9][0-9]{0,4}", values.get(key, "")) or int(values[key]) > 86400:
+            raise ValueError(f"{key} must be an integer from 1 to 86400 seconds")
     for key in ("PAITON_FREE_MIB", "PAITON_CONTEXT", "PAITON_PARALLEL"):
         if not re.fullmatch(r"[1-9][0-9]*", values[key]):
             raise ValueError(f"{key} must be a positive integer")
@@ -125,7 +130,8 @@ def worker(root, image, args, entrypoint, volumes, environment, role, values):
         volumes.append("paiton-api:/run/ai-api")
         service["healthcheck"] = {
             "test": ["CMD", "python3", "/opt/ai-paiton/health.py"],
-            "interval": "15s", "timeout": "5s", "retries": 8, "start_period": "15m"}
+            "interval": "15s", "timeout": "5s", "retries": 8,
+            "start_period": f"{int(values['PAITON_START_SECONDS']) * 2 + 90}s"}
         service["secrets"] = ["llama_cpp_api_key"]
         environment["PAITON_HANDOFF"] = values["PAITON_HANDOFF"]
         service["labels"]["ai-stack.paiton.ref"] = values["PAITON_REF"]
@@ -142,6 +148,30 @@ def worker(root, image, args, entrypoint, volumes, environment, role, values):
                         info["Id"], "--model", values["PAITON_PROFILE"], "--download-only"],
                        check=True, env=env)
     return service
+
+
+def configure_timeouts(services, values):
+    """Budget one queued batch, a full render and a possible cold restart of Big."""
+    start = int(values["PAITON_START_SECONDS"])
+    drain = int(values["PAITON_DRAIN_SECONDS"])
+    per_image = int(values["PAITON_IMAGE_SECONDS"])
+    # Include upload parsing, VRAM checks, process teardown and scheduling slack.
+    batch = drain + start + MAX_IMAGES * per_image + 120
+    image_wait = 2 * batch
+    # A failed sleep-enabled launch can require a second launch without sleep.
+    chat_wait = image_wait + 2 * start + 240
+    chat_proxy = chat_wait + CHAT_IDLE_SECONDS + 60
+    image_proxy = image_wait + 60
+    services["paiton-chat"]["environment"].update(
+        PAITON_START_SECONDS=str(start), PAITON_CHAT_WAIT_SECONDS=str(chat_wait),
+        PAITON_CHAT_IDLE_SECONDS=str(CHAT_IDLE_SECONDS))
+    services["paiton-image"]["environment"].update(
+        PAITON_START_SECONDS=str(start), PAITON_DRAIN_SECONDS=str(drain),
+        PAITON_IMAGE_SECONDS=str(per_image), PAITON_MAX_IMAGES=str(MAX_IMAGES),
+        PAITON_QUEUE_SECONDS=str(batch))
+    for name, seconds in (("paiton", chat_proxy), ("paiton-images", image_proxy),
+                          ("nginx", max(chat_proxy, image_proxy) + 60)):
+        services[name]["environment"] = {"PAITON_PROXY_SECONDS": str(seconds)}
 
 
 def prepare(root, values):
@@ -175,7 +205,9 @@ def prepare(root, values):
         "paiton-image": image,
         "paiton": {"depends_on": ["paiton-chat"]},
         "paiton-images": {"depends_on": ["paiton-image"]},
+        "nginx": {},
     }
+    configure_timeouts(services, values)
     # Preserve literal dollar signs in upstream command arguments during Compose interpolation.
     return json.dumps({"services": services}, indent=2).replace("$", "$$") + "\n"
 

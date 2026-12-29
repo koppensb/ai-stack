@@ -12,7 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 import gpu
-from runtime import Process, Server
+from runtime import Process, Server, disconnected
 
 
 class Scheduler:
@@ -22,6 +22,8 @@ class Scheduler:
         self.state = "starting"
         self.active = self.waiting = 0
         self.sleep = os.environ["PAITON_HANDOFF"] == "sleep"
+        self.wait_seconds = int(os.environ["PAITON_CHAT_WAIT_SECONDS"])
+        self.idle_seconds = int(os.environ["PAITON_CHAT_IDLE_SECONDS"])
         self.metrics = {"cold_starts_total": 0, "sleep_fallbacks_total": 0,
                         "load_seconds": 0, "release_seconds": 0, "free_mib": 0}
 
@@ -33,13 +35,20 @@ class Scheduler:
             self.condition.notify_all()
 
     @contextlib.contextmanager
-    def chat(self):
+    def chat(self, connection):
         with self.condition:
+            deadline = time.monotonic() + self.wait_seconds
             self.waiting += 1
             try:
-                if not self.condition.wait_for(
-                        lambda: self.state == "ready" and not gpu.requested(), 540):
-                    raise TimeoutError("Big unavailable during GPU handoff")
+                while True:
+                    if disconnected(connection):
+                        raise ConnectionAbortedError
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Big unavailable during GPU handoff")
+                    if self.state == "ready" and not gpu.requested():
+                        break
+                    self.condition.wait(min(remaining, 1))
                 self.active += 1
             finally:
                 self.waiting -= 1
@@ -68,6 +77,7 @@ class Scheduler:
                 self.engine.request("/health")
             except Exception:
                 self.fallback()
+                gpu.wait_free()
         if not self.engine.child:
             try:
                 self.engine.start(sleep=self.sleep)
@@ -87,21 +97,28 @@ class Scheduler:
     def release(self):
         self.transition("draining")
         with self.condition:
-            self.condition.wait_for(lambda: self.active == 0)
+            while self.active and gpu.requested():
+                self.condition.wait(0.25)
+            # The image client may have left or timed out during a long stream.
+            if not gpu.requested():
+                self.transition("ready")
+                return False
         start = time.monotonic()
+        free = None
         if self.sleep:
             try:
                 self.engine.request("/sleep?level=1", method="POST", timeout=120)
                 if json.loads(self.engine.request("/is_sleeping"))["is_sleeping"] is not True:
                     raise RuntimeError("Sleep not confirmed")
-                gpu.wait_free()
+                free = gpu.wait_free()
             except Exception:
                 self.fallback()
         else:
             self.engine.stop()
-        self.metrics["free_mib"] = gpu.wait_free()
+        self.metrics["free_mib"] = gpu.wait_free() if free is None else free
         self.metrics["release_seconds"] = time.monotonic() - start
         self.transition("media")
+        return True
 
     def run(self):
         with (gpu.ROOT / "device").open("a") as device:
@@ -111,16 +128,13 @@ class Scheduler:
                     time.sleep(0.1)
                     continue
                 self.resume()
-                while not gpu.requested():
+                while True:
                     if self.engine.child.poll() is not None:
                         raise RuntimeError("Big exited unexpectedly")
+                    if gpu.requested() and self.release():
+                        break
                     time.sleep(0.1)
-                self.release()
                 fcntl.flock(device, fcntl.LOCK_UN)
-                # Let the next queued image batch claim intent before an expensive wake.
-                while gpu.requested():
-                    time.sleep(0.1)
-                time.sleep(1)
 
     def report(self):
         values = {**self.metrics, "active": self.active, "waiting": self.waiting,
@@ -179,6 +193,9 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path not in ("/v1/chat/completions", "/v1/completions", "/v1/responses"):
             return self.send(404, {"error": {"message": "Unsupported API route"}})
+        self.server.run_inference(self, path)
+
+    def infer(self, path):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 64 * 1024**2:
@@ -196,8 +213,10 @@ class Handler(BaseHTTPRequestHandler):
             del body["min_p"]
         started = False
         try:
-            with self.server.scheduler.chat():
-                connection = http.client.HTTPConnection("127.0.0.1", self.server.scheduler.engine.port, timeout=3600)
+            scheduler = self.server.scheduler
+            with scheduler.chat(self.connection):
+                connection = http.client.HTTPConnection("127.0.0.1", scheduler.engine.port,
+                                                        timeout=scheduler.idle_seconds)
                 with contextlib.closing(connection):
                     connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
                     with connection.getresponse() as response:
@@ -216,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
                             started = True
                             self.send(response.status, self.alias(data), kind)
         except (OSError, http.client.HTTPException):
-            if not started:
+            if not started and not disconnected(self.connection):
                 self.send(503, {"error": {"message": "Big unavailable, retry after GPU handoff"}})
 
     @staticmethod

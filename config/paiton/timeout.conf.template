@@ -1,0 +1,3 @@
+# Derived from the worker budgets in compose.gpu.yml.
+proxy_send_timeout ${PAITON_PROXY_SECONDS}s;
+proxy_read_timeout ${PAITON_PROXY_SECONDS}s;

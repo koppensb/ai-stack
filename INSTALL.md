@@ -251,10 +251,22 @@ the installer's configuration. Existing target TLS certificates are retained;
 source certificates are not imported. Replace deployed certificates separately
 when changing the hostname.
 
+For this upgrade, run the source installer with `--update-files`. It rebuilds
+Small, prepares the GPU override with the [request timeouts](CONFIGURATION.md#request-timeouts)
+and recreates the containers. Keep the new proxy template and generated worker
+settings together. A restart alone cannot apply the changes.
+
+The installer updates the previous `2g` NGINX and supporting-service shared
+memory defaults to `64m` and Small's `16gb` to `256m`. Other custom sizes
+survive. After transferring legacy router settings it removes obsolete Big,
+ComfyUI, video and VRAM options from the deployed `.env`. It preserves
+credentials, unknown settings and variables referenced by other assignments.
+The original file is backed up with mode 0600 before replacement.
+
 The active chat model prepares the prompt for the native image tool. To apply
 this default to an existing installation, run the updated installer with
-`--update-files`. An old `ENABLE_IMAGE_PROMPT_GENERATION=true` entry in the
-deployment `.env` is ignored. The one-time migration disables the legacy
+`--update-files`. The installer retires the obsolete
+`ENABLE_IMAGE_PROMPT_GENERATION` setting. The one-time migration disables the legacy
 rewrite task and clears only the previous bundled template. Later changes
 under the admin image settings' Legacy section are preserved.
 
@@ -283,7 +295,9 @@ switches from the deployed environment. A WebUI restart refreshes cached values.
   stack or enabling new autostart. Temporary downloader containers still run.
   GPU test containers also run. This is not a dry run. Existing running services are not stopped; changed files
   and secrets may affect them. Container recreation is deferred to a later run.
-- `--wait 3600`: change the service-readiness timeout (default 1800 seconds).
+- `--wait 3600` overrides the service readiness timeout in seconds. By default
+  the installer allows two Paiton launches plus 300 seconds, with a minimum
+  of 1800 seconds (2100 seconds with the bundled settings).
 
 Example upgrade:
 

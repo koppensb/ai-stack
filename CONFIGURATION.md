@@ -38,6 +38,9 @@ previous environment, arguments, networks and image.
 | `PAITON_SHM_SIZE` | `16gb` | Private shared memory per GPU worker |
 | `PAITON_HANDOFF` | `sleep` | Try vLLM sleep and wake or select `restart` for process teardown |
 | `PAITON_FREE_MIB` | 29440 | Minimum free VRAM before GPU use, 25600 or more for turbo, 29440 or more for original, below 32768 |
+| `PAITON_START_SECONDS` | 900 | Readiness timeout for each native model launch |
+| `PAITON_DRAIN_SECONDS` | 1800 | Maximum time for Qwen to acquire the GPU while Big finishes work and releases it |
+| `PAITON_IMAGE_SECONDS` | 600 | Native HTTP socket timeout per image, including edits |
 | `IMAGE_SIZE`, `IMAGE_EDIT_SIZE` | `1024x1024` | Generation can also use `2048x2048` |
 | `ENABLE_IMAGE_GENERATION`, `ENABLE_IMAGE_EDIT` | `true` | WebUI feature switches applied by the installer |
 
@@ -46,7 +49,11 @@ are absent. The public model ID stays `Big` and the worker translates it to
 `glimmer`. The API key retains its deployment name `LLAMA_CPP_API_KEY` and path
 `config/llama-cpp/api-key.txt`. Small alone uses `LLAMA_CPP_REF` and
 `LLAMA_CPP_SMALL_*`. Its CPU image uses native host instructions. Rebuild if
-the VM's CPU features change. The Small cache remains in `data/llama-cpp`.
+the VM's CPU features change. The runtime stage copies the server, downloader
+and shared libraries from the build. Small retains its writable cache in
+`data/llama-cpp` and outbound access for model downloads. The router uses
+upstream autoload and Jinja defaults. The slots endpoint is disabled and the
+stack does not request llama.cpp metrics.
 
 `prepare_paiton.py` fetches the exact commit, prepares `data/paiton/muse`
 and parses the launcher's offline dry run. The parser accepts cache mounts
@@ -91,14 +98,40 @@ to PNG, translates requests to the native Qwen payload and returns base64 PNGs.
 The request limit is 36 MiB. The tool accepts 1–512 prompt characters and
 one to eight images per batch. See [image usage](README.md#generate-and-edit-images).
 
-1. The image supervisor serializes batches. It holds an intent lock while
-   `chat.py` stops admitting new requests and waits for active streams to finish.
-2. Big sleeps or exits and releases the device lock. Failed sleep or wake
-   switches this supervisor to restarts. `gpu.py` checks DRM VRAM counters.
-3. The image supervisor starts Qwen on loopback, processes the batch, stops
-   the process group even on error and checks free VRAM before releasing intent.
-4. Big wakes or starts again. A chat waiting over 540 seconds receives HTTP 503.
-   Image requests allow up to 1800 seconds for Big to drain before failing.
+1. The image supervisor queues requests in arrival order before reading uploads.
+   The first validated request claims GPU intent. Big stops admitting new chats
+   and lets active streams finish. If the last image request leaves during this
+   phase, Big resumes admission without unloading.
+2. Big sleeps or exits and releases the exclusive device lock. Failed sleep or
+   wake switches this supervisor to restarts. Both workers check free VRAM before
+   using the GPU, including after a failed wake.
+3. Qwen starts once per batch. The supervisor stops its process group even on
+   failure and checks free VRAM. It retains intent across queued jobs so Big
+   wakes only after the queue empties. Disconnected clients leave the queue.
+   An image already in progress may finish before cancellation takes effect.
+
+### Request timeouts
+
+Set the three timeouts above in whole seconds from 1 through 86400. Rerun the
+installer after changing them. `scripts/prepare_paiton.py` derives all queue
+and proxy values in `compose.gpu.yml`. All three NGINX services render
+`config/paiton/timeout.conf.template` at startup.
+
+| Budget | Calculation in seconds | Default |
+| --- | --- | ---: |
+| Image queue wait | Drain + start + 8 × per-image timeout + 120 for cleanup and overhead | 7620 |
+| Image proxy | Queue wait + one full batch budget + 60 | 15300 |
+| Big admission | Two batch budgets + two launches + 240 for wake and fallback | 17280 |
+| Big proxy | Admission + 3600 for native chat I/O + 60 | 20940 |
+| HTTPS gateway for WebUI and `/v1/` | Larger proxy budget + 60 | 21000 |
+
+Each supervisor accepts up to 64 outstanding inference requests including
+queued jobs. Additional requests receive HTTP 429. Health checks, metrics
+and model discovery remain available. Queue, GPU acquisition and chat
+admission timeouts return HTTP 503. NGINX
+and native HTTP socket timeouts apply to inactivity. A stream that keeps
+producing tokens can run longer. WebUI versions and external clients may
+have shorter limits. Check client timeouts before increasing these values.
 
 `/health` and model discovery never launch Qwen. Prometheus authenticates to
 `paiton:8000/metrics` and collects `ai_paiton_*` plus available vLLM metrics.
@@ -227,9 +260,9 @@ Sources: [Open WebUI 0.12.0 release notes](https://github.com/open-webui/open-we
 
 The interface default is **Inline** (German: **Eingebettet**), using Open WebUI
 0.12.0's `DEFAULT_INTERFACE_SETTINGS={"terminalFileDisplay":"inline"}`.
-The startup helper migrates the saved `ui.default_interface_settings` once,
-preserving other interface defaults; explicitly reapplying `apply_open_terminal.py`
-also restores this value. Personal interface preferences can override the default.
+The startup wrapper and the one-time migration use `INTERFACE_DEFAULTS` from
+`apply_openwebui_parameters.py`. Later administrator changes survive startup
+and terminal connection updates. Personal preferences can override the default.
 Deploy/recreate Open WebUI and reload the browser to receive it. An existing user
 who explicitly selected Sidebar can change Settings > Interface > Terminal File
 Display to Inline, or reset that preference to inherit the administrator default.
@@ -418,13 +451,24 @@ supply a certificate covering every host, and recreate NGINX, Open WebUI and
 Grafana. Open WebUI receives the origins as a semicolon-separated CORS list and
 Grafana Live accepts the additional origins for WebSocket connections.
 
-Each GPU worker and Small default to 16 GiB private shared memory. NGINX,
-Open WebUI and Playwright have dedicated shared memory settings. Services
-using `SUPPORT_SHM_SIZE` default to 2 GiB. Size the host for concurrent use.
-
 The gateway creates the allowed origin map in its temporary configuration
-directory and renders `security.conf.template`. Its WebUI read timeout is
-3600 seconds. External API clients use the 600-second read timeout.
+directory and renders `security.conf.template`. See [request timeouts](#request-timeouts)
+for WebUI and Big.
+
+## Container memory
+
+| Service | Private /dev/shm limit | Setting |
+| --- | ---: | --- |
+| Each GPU worker | 16 GiB | `PAITON_SHM_SIZE` |
+| Small | 256 MiB | `LLAMA_CPP_SMALL_SHM_SIZE` |
+| Open WebUI | 2 GiB | `OPENWEBUI_SHM_SIZE` |
+| Playwright | 2 GiB | `PLAYWRIGHT_SHM_SIZE` |
+| HTTPS gateway | 64 MiB | `NGINX_SHM_SIZE` |
+| SearXNG, search gateway, Terminals, web-egress, Prometheus and Grafana | 64 MiB each | `SUPPORT_SHM_SIZE` |
+
+Shared memory limits are ceilings. The stack no longer requests a blanket
+2 GiB soft memory reservation. Playwright and web-egress retain their hard
+memory and CPU limits. Check Small under representative load after upgrading.
 
 ## Per-user terminals
 

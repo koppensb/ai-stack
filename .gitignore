@@ -57,6 +57,7 @@ instructions.txt
 
 # Shared terminal workspace, gateway runtime state and proxy credentials
 /data/open-terminal/
+/data/terminals/
 /data/search-gateway/
 /config/nginx/comfyui.htpasswd
 /compose.image-lock.json

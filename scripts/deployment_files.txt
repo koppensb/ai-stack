@@ -29,6 +29,7 @@ config/paiton/chat.py
 config/paiton/runtime.py
 config/paiton/image.py
 config/paiton/proxy.conf
+config/paiton/timeout.conf.template
 config/paiton/health.py
 llama_cpp_cpu.dockerfile
 config/grafana/provisioning/dashboards/files/paiton.json

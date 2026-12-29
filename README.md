@@ -498,8 +498,11 @@ one to eight images. The image API is private to WebUI.
 
 An image request pauses admission to Big while active replies finish. Big sleeps
 or stops, Qwen loads once for the batch, then the image process exits before
-the result is returned. Big resumes automatically. Small remains available throughout.
-Long requests may exceed client timeouts. Check the logs before resubmitting a job.
+the result is returned. Queued batches run in arrival order. Big resumes when the
+queue empties. Small remains available throughout. The installer derives the
+[proxy and queue timeouts](CONFIGURATION.md#request-timeouts) from the configured
+launch, drain and per-image limits. Clients may time out sooner. Check the logs
+before resubmitting a job.
 
 ## Status and verification
 
@@ -647,8 +650,9 @@ its additive engine/category selection. Engine lists are candidates for rotation
 not parallel fan-out. Pagination above page 1 requires one explicit engine.
 A recognized shortcut such as `!news`, `!gh`, `!wp` or `!google_news` can select a
 pool/engine instead of the selection parameters. Multiple/conflicting shortcuts,
-external redirect bangs, unknown parameters and inline language/timeout controls
-are rejected with HTTP 400. Use the `language` parameter for language selection.
+external redirect bangs, unknown parameters and inline timeout controls return
+HTTP 400. One leading language marker such as `:en` or `:de` takes precedence
+over the `language` parameter. Additional or misplaced markers return HTTP 400.
 This keeps query syntax from bypassing the scheduler. Direct SearXNG calls bypass
 all gateway pacing; application integrations should use the gateway URL.
 

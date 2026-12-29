@@ -7,18 +7,17 @@ import io
 import json
 import os
 import secrets
-import threading
 import time
 
 from PIL import Image, ImageOps
 
 import gpu
-from runtime import Process, Server
+from runtime import Process, Server, disconnected
 
 LIMIT = 36 * 1024**2
 
 
-def render(payload, engine):
+def render(payload, engine, queue, connection):
     prompt = payload["prompt"]
     size = payload["size"]
     count = payload["count"]
@@ -27,23 +26,27 @@ def render(payload, engine):
         raise ValueError("Paiton requires a prompt of 1 to 512 characters")
     if size not in ("1024x1024", "2048x2048") or (reference and size != "1024x1024"):
         raise ValueError("Unsupported Paiton image size")
-    if type(count) is not int or not 1 <= count <= 8 or type(payload["seed"]) is not int:
-        raise ValueError("Expected integer seed and batch size 1 to 8")
+    maximum = int(os.environ["PAITON_MAX_IMAGES"])
+    if type(count) is not int or not 1 <= count <= maximum or type(payload["seed"]) is not int:
+        raise ValueError(f"Expected integer seed and batch size 1 to {maximum}")
+    timeout = int(os.environ["PAITON_IMAGE_SECONDS"])
     fields = {"prompt": prompt, "size": size, "n": 1}
     route = "/v1/images/generations"
     if reference:
         route = "/v1/images/edits"
         fields["image_b64"] = reference
-    with gpu.workflow():
+    with queue.workflow(connection):
         start = time.monotonic()
         results = []
         try:
             engine.start()
             loaded = time.monotonic()
             for index in range(count):
+                if disconnected(connection):
+                    raise ConnectionAbortedError
                 fields["seed"] = (payload["seed"] + index) % 2**32
                 try:
-                    reply = json.loads(engine.request(route, fields, timeout=600))
+                    reply = json.loads(engine.request(route, fields, timeout=timeout))
                     image = reply["data"][0]["b64_json"]
                     decoded = base64.b64decode(image, validate=True)
                 except (KeyError, TypeError, IndexError, ValueError) as error:
@@ -141,22 +144,31 @@ class Request(BaseHTTPRequestHandler):
         route = self.path.partition("?")[0]
         if route not in ("/v1/images/generations", "/v1/images/edits"):
             return self.send_error(404)
+        self.server.run_inference(self, route)
+
+    def infer(self, route):
         self.connection.settimeout(30)
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= LIMIT:
                 return self.send_error(413)
-            # Queue before reading uploads to bound memory while Big is draining.
-            with self.server.lock:
+            with self.server.queue.turn(self.connection):
                 try:
                     payload = parse_request(route == "/v1/images/edits", self.headers.get("Content-Type", ""),
                                             self.rfile.read(length))
                 except (OSError, Image.DecompressionBombError, RecursionError) as error:
                     raise ValueError("Invalid image request") from error
-                images = render(payload, Process(8191))
+                images = render(payload, Process(8191), self.server.queue, self.connection)
         except ValueError:
             return self.send(400, {"error": {"message": "Check model, prompt (1-512 characters), size, "
                                              "count (1-8) and single PNG/JPEG/WebP reference for edits."}})
+        except ConnectionAbortedError:
+            if not disconnected(self.connection):
+                self.send(503, {"error": {"message": "Paiton connection aborted."}})
+            return
+        except TimeoutError as error:
+            print(f"Paiton render timed out: {error}", flush=True)
+            return self.send(503, {"error": {"message": "Paiton image queue, GPU or inference timeout."}})
         except Exception as error:
             print(f"Paiton render failed ({type(error).__name__})", flush=True)
             return self.send(503, {"error": {"message": "Paiton render failed. Check paiton-image logs."}})
@@ -165,5 +177,5 @@ class Request(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     with Server("/run/ai-api/api.sock", Request) as server:
-        server.lock = threading.Lock()
+        server.queue = gpu.ImageQueue()
         server.serve_forever()

@@ -62,7 +62,10 @@ services:
     image: nginx:stable-trixie
     restart: unless-stopped
     networks: [paiton-net, paiton-metrics-net]
+    environment:
+      NGINX_ENVSUBST_FILTER: "^PAITON_PROXY_SECONDS$"
     volumes:
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/timeout.conf.template:/etc/nginx/templates/paiton-timeout.conf.template:ro
       - paiton-api:/run/ai-api:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
 
@@ -70,7 +73,10 @@ services:
     image: nginx:stable-trixie
     restart: unless-stopped
     networks: [image-net]
+    environment:
+      NGINX_ENVSUBST_FILTER: "^PAITON_PROXY_SECONDS$"
     volumes:
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/timeout.conf.template:/etc/nginx/templates/paiton-timeout.conf.template:ro
       - paiton-image-api:/run/ai-api:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/proxy.conf:/etc/nginx/nginx.conf:ro
 
@@ -112,7 +118,6 @@ services:
       # No single-model arguments: start llama-server in router mode.
       - --models-max
       - "1"
-      - --models-autoload
       - --models-preset
       - /etc/llama-cpp/models.ini
 
@@ -131,8 +136,7 @@ services:
       - ${LLAMA_CPP_SMALL_THREADS:?Set LLAMA_CPP_SMALL_THREADS in .env (see .env.example)}
       - --load-mode
       - mmap
-      - --metrics
-      - --slots
+      - --no-slots
       - --host
       - 0.0.0.0
       - --port
@@ -152,10 +156,9 @@ services:
       start_interval: 30s
 
   nginx:
-    mem_reservation: 2g
     image: nginx:stable-trixie
     container_name: nginx
-    shm_size: ${NGINX_SHM_SIZE:-2g}
+    shm_size: ${NGINX_SHM_SIZE:-64m}
     restart: unless-stopped
     networks:
       - gateway-net
@@ -172,12 +175,13 @@ services:
     environment:
       PUBLIC_ALIAS_ORIGINS: "${PUBLIC_ALIAS_ORIGINS:-}"
       PUBLIC_ORIGIN: https://${PUBLIC_IP_OR_DOMAIN:?Set PUBLIC_IP_OR_DOMAIN}:8443
-      NGINX_ENVSUBST_FILTER: "^UNUSED$"
+      NGINX_ENVSUBST_FILTER: "^PAITON_PROXY_SECONDS$"
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx/generated
     ports:
       - "8080:80"
       - "8443:443"
     volumes:
+      - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/paiton/timeout.conf.template:/etc/nginx/templates/paiton-timeout.conf.template:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT in .env (see .env.example)}/config/nginx/certs:/etc/nginx/certs:ro
       - ${AI_STACK_ROOT:?Set AI_STACK_ROOT}/config/nginx/15-alias-origins.sh:/docker-entrypoint.d/15-alias-origins.sh:ro
@@ -198,8 +202,7 @@ services:
       start_interval: 5s
 
   searxng:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
+    shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: searxng/searxng:${SEARXNG_VERSION:?Set SEARXNG_VERSION in .env (see .env.example)}
     container_name: searxng
     restart: unless-stopped
@@ -224,8 +227,7 @@ services:
 
   # One process serializes all searches and owns persistent provider cooldowns.
   search-gateway:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
+    shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: python:3.14-alpine
     container_name: search-gateway
     restart: unless-stopped
@@ -261,8 +263,7 @@ services:
 
   # Provision persistent user terminals on demand; only the orchestrator has Docker access.
   terminals:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
+    shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: ghcr.io/open-webui/terminals:${TERMINALS_VERSION:-latest}
     restart: unless-stopped
     networks:
@@ -288,8 +289,7 @@ services:
       start_period: 60s
 
   web-egress:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
+    shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: python:3.14-alpine
     restart: unless-stopped
     command: ["python", "/etc/web-egress/proxy.py"]
@@ -315,7 +315,6 @@ services:
       start_interval: 2s
 
   playwright:
-    mem_reservation: 2g
     build:
       context: .
       dockerfile: playwright.dockerfile
@@ -348,10 +347,9 @@ services:
       start_period: 30s
       start_interval: 5s
 
-  # The wrapper loads workflow JSON and starts the one-time preset helper.
+  # The wrapper sets task defaults and starts the WebUI bootstrap helper.
   # Saved admin settings can override environment defaults in existing databases.
   openwebui:
-    mem_reservation: 2g
     build:
       context: .
       dockerfile: openwebui_pandoc.dockerfile
@@ -406,7 +404,6 @@ services:
       WHISPER_MODEL_AUTO_UPDATE: "${WHISPER_MODEL_AUTO_UPDATE:-true}"
       WHISPER_MODEL_DIR: /app/backend/data/cache/whisper/models
       ENABLE_BASE_MODELS_CACHE: ${ENABLE_BASE_MODELS_CACHE:-true}
-      DEFAULT_INTERFACE_SETTINGS: '{"terminalFileDisplay":"inline"}'
       ENABLE_CONTEXT_COMPACTION: ${ENABLE_CONTEXT_COMPACTION:-true}
       CONTEXT_COMPACTION_MODEL: ${CONTEXT_COMPACTION_MODEL:-Big}
       CONTEXT_COMPACTION_TOKEN_THRESHOLD: ${CONTEXT_COMPACTION_TOKEN_THRESHOLD:-131072}
@@ -477,8 +474,7 @@ services:
       start_interval: 15s
 
   prometheus:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
+    shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: prom/prometheus:latest
     container_name: prometheus
     restart: unless-stopped
@@ -510,8 +506,7 @@ services:
       start_interval: 5s
 
   grafana:
-    mem_reservation: 2g
-    shm_size: ${SUPPORT_SHM_SIZE:-2g}
+    shm_size: ${SUPPORT_SHM_SIZE:-64m}
     image: grafana/grafana:latest
     container_name: grafana
     restart: unless-stopped

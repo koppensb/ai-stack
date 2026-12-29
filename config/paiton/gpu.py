@@ -1,9 +1,13 @@
 """Share one AMD GPU between Big and the offline Qwen Image worker."""
+from collections import deque
 import contextlib
 import fcntl
 import os
 from pathlib import Path
+import threading
 import time
+
+from runtime import disconnected
 
 ROOT = Path("/run/ai-gpu")
 
@@ -44,20 +48,65 @@ def wait_free(seconds=15):
     return available
 
 
-@contextlib.contextmanager
-def workflow():
-    """Block new chat requests until the image process and its GPU allocations are gone."""
-    with (ROOT / "intent").open("a") as intent, (ROOT / "device").open("a") as device:
-        # A concurrent shared intent probe can briefly hold this lock.
-        deadline = time.monotonic() + 1
-        while not try_lock(intent):
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Paiton requires a single image worker")
-            time.sleep(0.01)
-        deadline = time.monotonic() + 1800
-        while not try_lock(device, fcntl.LOCK_SH):
-            if time.monotonic() >= deadline:
-                raise TimeoutError("Timed out draining Big before image generation")
-            time.sleep(0.1)
-        wait_free()
-        yield
+class ImageQueue:
+    """Serialize uploads in FIFO order and keep intent until the queue drains."""
+
+    def __init__(self):
+        self.condition = threading.Condition()
+        self.pending = deque()
+        self.intent = None
+        self.queue_seconds = int(os.environ["PAITON_QUEUE_SECONDS"])
+        self.drain_seconds = int(os.environ["PAITON_DRAIN_SECONDS"])
+
+    @contextlib.contextmanager
+    def turn(self, connection):
+        # Queue before reading uploads. Only the head can allocate image buffers.
+        ticket = object()
+        deadline = time.monotonic() + self.queue_seconds
+        with self.condition:
+            self.pending.append(ticket)
+        try:
+            with self.condition:
+                while True:
+                    if disconnected(connection):
+                        raise ConnectionAbortedError
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Image queue wait expired")
+                    if self.pending[0] is ticket:
+                        break
+                    self.condition.wait(min(remaining, 1))
+            yield
+        finally:
+            with self.condition:
+                self.pending.remove(ticket)
+                if not self.pending and self.intent is not None:
+                    self.intent.close()
+                    self.intent = None
+                self.condition.notify_all()
+
+    @contextlib.contextmanager
+    def workflow(self, connection):
+        """Only the current turn may claim the GPU, after validating its input."""
+        if self.intent is None:
+            intent = (ROOT / "intent").open("a")
+            # A concurrent shared intent probe can briefly hold this lock.
+            deadline = time.monotonic() + 1
+            while not try_lock(intent):
+                if time.monotonic() >= deadline:
+                    intent.close()
+                    raise RuntimeError("Paiton requires a single image worker")
+                time.sleep(0.01)
+            self.intent = intent
+        with (ROOT / "device").open("a") as device:
+            deadline = time.monotonic() + self.drain_seconds
+            while not try_lock(device):
+                if disconnected(connection):
+                    raise ConnectionAbortedError
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Timed out draining Big before image generation")
+                time.sleep(0.1)
+            wait_free()
+            if disconnected(connection):
+                raise ConnectionAbortedError
+            yield

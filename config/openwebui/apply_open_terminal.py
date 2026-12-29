@@ -107,9 +107,7 @@ async def connection_settings(config, grants):
     else:
         managed.pop("server_type", None)
 
-    defaults = dict(await config.get("ui.default_interface_settings") or {})
-    defaults["terminalFileDisplay"] = "inline"
-    return {key: connections, SELECTOR_KEY: selector, "ui.default_interface_settings": defaults}
+    return {key: connections, SELECTOR_KEY: selector}
 
 
 async def save_connection(config, grants):

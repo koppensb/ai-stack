@@ -47,6 +47,7 @@ CHAT_MODEL_KEY = "ai_stack.model_presets.big_chat_v1"
 BACKEND_SAMPLING_KEY = "ai_stack.model_presets.backend_sampling_v1"
 SEARCH_LANGUAGE_KEY = "ai_stack.search_language_v1"
 CODING_SELECTOR_KEY = "ai_stack.model_presets.coding_machine_selector"
+INTERFACE_DEFAULTS = {"terminalFileDisplay": "inline"}
 
 CODING_SYSTEM_PROMPT = """You are Coding, an experienced software developer. You create, analyze, improve, and review code. Your solutions are correct, clear, secure, and maintainable.
 
@@ -758,10 +759,10 @@ async def bootstrap_once(models, users, form_type, config, grants=None):
     interface_key = "ai_stack.terminal_file_display_inline_v1"
     if not await resolve(config.get(interface_key)):
         defaults = dict(await resolve(config.get("ui.default_interface_settings")) or {})
-        defaults["terminalFileDisplay"] = "inline"
+        defaults.update(INTERFACE_DEFAULTS)
         await resolve(config.upsert({"ui.default_interface_settings": defaults}))
         saved = await resolve(config.get("ui.default_interface_settings"))
-        if not saved or saved.get("terminalFileDisplay") != "inline":
+        if not saved or any(saved.get(k) != v for k, v in INTERFACE_DEFAULTS.items()):
             raise RuntimeError("Failed to save terminal file display default; safe to retry.")
         await resolve(config.upsert({interface_key: True}))
     initialized = await resolve(config.get(BOOTSTRAP_KEY))

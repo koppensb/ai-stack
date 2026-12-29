@@ -10,32 +10,13 @@ WORKDIR /opt/llama.cpp
 RUN git clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git . \
     && git checkout "${LLAMA_CPP_REF}"
 
-FROM llama-source AS ubuntu-build
+# Build on the inference host so native CPU flags match its exposed instruction set.
+FROM llama-source AS cpu-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential \
-        cmake \
-        curl \
-        libcurl4-openssl-dev \
-        ninja-build \
+        build-essential cmake curl libcurl4-openssl-dev libopenblas-dev ninja-build \
     && rm -rf /var/lib/apt/lists/*
-
-ENV PATH=/opt/llama.cpp/build/bin:${PATH} \
-    LD_LIBRARY_PATH=/opt/llama.cpp/build/bin
-WORKDIR /models
-VOLUME ["/models"]
-EXPOSE 8000
-ENTRYPOINT ["llama-server"]
-CMD ["--host", "0.0.0.0", "--port", "8000"]
-
-# Build on the inference host so native CPU flags match its exposed instruction set.
-FROM ubuntu-build AS cpu
-ENV LLAMA_CPP_BUILD_DEVICE=cpu
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libopenblas-dev \
-    && rm -rf /var/lib/apt/lists/*
-RUN cd /opt/llama.cpp \
-    && cmake -S . -B build -G Ninja \
+RUN cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DGGML_HIP=OFF \
         -DGGML_NATIVE=ON \
@@ -47,5 +28,23 @@ RUN cd /opt/llama.cpp \
         -DLLAMA_BUILD_TOOLS=ON \
         -DLLAMA_BUILD_EXAMPLES=OFF \
     && cmake --build build --config Release --parallel "$(nproc)" \
-    && build/bin/llama download --help >/dev/null \
-    && build/bin/llama-server --list-devices >/dev/null
+    && mkdir /runtime \
+    && find build -name '*.so*' -exec cp -P {} /runtime/ \; \
+    && cp build/bin/llama build/bin/llama-server /runtime/
+
+FROM ubuntu:26.04 AS cpu
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl libgomp1 libopenblas0-pthread libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=cpu-build /runtime/ /opt/llama.cpp/bin/
+ENV PATH=/opt/llama.cpp/bin:${PATH} \
+    LD_LIBRARY_PATH=/opt/llama.cpp/bin
+# Check both deployment entrypoints with only the runtime libraries installed.
+RUN llama download --help >/dev/null \
+    && llama-server --no-slots --list-devices >/dev/null
+WORKDIR /models
+VOLUME ["/models"]
+EXPOSE 8000
+ENTRYPOINT ["llama-server"]
+CMD ["--host", "0.0.0.0", "--port", "8000"]

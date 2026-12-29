@@ -14,7 +14,7 @@ GFX=
 LLAMA_REF=
 PAITON=
 PAITON_REF=
-WAIT_SECONDS=1800
+WAIT_SECONDS=
 START=1
 NON_INTERACTIVE=0
 UPDATE_FILES=0
@@ -32,7 +32,7 @@ sudo bash install_ai_stack.sh --host ai.example.local --paiton-ref SHA [options]
   --llama-ref REF     Small CPU llama.cpp revision (saved value or master)
   --paiton turbo|original  Qwen Image profile (fresh default: turbo)
   --paiton-ref SHA    Reviewed commit (40 lowercase hex digits, required unless saved)
-  --wait SECONDS      Service readiness timeout (default: 1800)
+  --wait SECONDS      Override readiness timeout (default: at least 1800, 2100 with stock settings)
   --no-start          Configure, build and download models without starting the stack
   --update-files      Back up and replace managed application/configuration files
   --install-gpu-driver Install missing GPU driver/rocminfo on supported systems
@@ -79,7 +79,7 @@ while (($#)); do
 done
 [[ -z "$PAITON" || "$PAITON" =~ ^(turbo|original)$ ]] || die 'Invalid --paiton profile.'
 [[ -z "$PAITON_REF" || "$PAITON_REF" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid --paiton-ref SHA.'
-[[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || die '--wait must be positive.'
+[[ -z "$WAIT_SECONDS" || "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || die '--wait must be positive.'
 [[ -z "$GFX" || "$GFX" =~ ^gfx[0-9a-f]+$ ]] || die 'Invalid GPU target.'
 [[ -z "$LLAMA_REF" || "$LLAMA_REF" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] || die 'Invalid llama.cpp reference.'
 [[ $EUID == 0 ]] || die 'Please run with sudo bash.'
@@ -302,6 +302,15 @@ python3 "$SOURCE/scripts/download_models.py" --root "$TARGET"
 
 if ((START)); then
   log 'Starting the stack and checking readiness'
+  if [[ -z "$WAIT_SECONDS" ]]; then
+    # Allow a second cold launch if the sleep-enabled entrypoint fails.
+    WAIT_SECONDS=$(compose config --format json paiton-chat | python3 -c '
+import json, sys
+worker = json.load(sys.stdin)["services"]["paiton-chat"]
+start = int(worker["environment"]["PAITON_START_SECONDS"])
+print(max(1800, 2 * start + 300))
+')
+  fi
   recreate_args=()
   if [[ -e .installer-recreate-required ]]; then recreate_args=(--force-recreate); fi
   # Retire the destructive legacy reset before activating the new deployment.
