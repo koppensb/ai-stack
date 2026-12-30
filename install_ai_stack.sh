@@ -21,7 +21,7 @@ INSTALL_GPU_DRIVER=0
 GPU_DRIVER_SERIES_OVERRIDE=
 usage() {
   cat <<'EOF'
-sudo bash install_ai_stack.sh --host ai.example.local --paiton-ref SHA [options]
+sudo bash install_ai_stack.sh --host ai.example.local [options]
   --source PATH       Complete ai-stack directory (default: script directory)
   --host HOST         DNS name or IPv4 address without protocol/port
                      Optional for an existing installation
@@ -30,7 +30,7 @@ sudo bash install_ai_stack.sh --host ai.example.local --paiton-ref SHA [options]
   --trusted-network CIDR  Trusted client network for first WebUI signup (prompted if missing)
   --gfx TARGET        e.g. gfx1201; otherwise detected using rocminfo
   --paiton turbo|original  Qwen Image profile (fresh default: turbo)
-  --paiton-ref SHA    Reviewed commit (40 lowercase hex digits, required unless saved)
+  --paiton-ref REF    latest (default branch on each update) or a 40-character commit SHA
   --wait SECONDS      Override readiness timeout (default: at least 1800 with stock settings)
   --no-start          Configure, build and download models without starting the stack
   --update-files      Back up and replace managed application/configuration files
@@ -78,7 +78,7 @@ while (($#)); do
   esac
 done
 [[ -z "$PAITON" || "$PAITON" =~ ^(turbo|original)$ ]] || die 'Invalid --paiton profile.'
-[[ -z "$PAITON_REF" || "$PAITON_REF" =~ ^[0-9a-f]{40}$ ]] || die 'Invalid --paiton-ref SHA.'
+[[ -z "$PAITON_REF" || "$PAITON_REF" == latest || "$PAITON_REF" =~ ^[0-9a-f]{40}$ ]] || die 'Use --paiton-ref latest or a full lowercase commit SHA.'
 [[ -z "$WAIT_SECONDS" || "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || die '--wait must be positive.'
 [[ -z "$GFX" || "$GFX" =~ ^gfx[0-9a-f]+$ ]] || die 'Invalid GPU target.'
 [[ $EUID == 0 ]] || die 'Please run with sudo bash.'
@@ -191,7 +191,7 @@ for file in .env secrets/paiton-api-key.txt config/llama-cpp/api-key.txt config/
 done
 install -d -o root -g root -m 0700 "$TARGET/secrets"
 install -d -o root -g root -m 0700 "$TARGET/config/nginx/certs"
-# Validate the pinned revision and saved settings before archiving runtime files.
+# Validate the requested revision and saved settings before archiving runtime files.
 if [[ ! -f "$TARGET/.env" ]]; then
   template="$SOURCE/.env.example"
   if [[ -f "$SOURCE/.env" ]]; then template="$SOURCE/.env"; fi
@@ -282,7 +282,7 @@ compose() {
   if ((AI_USE_IMAGE_LOCK)); then image_lock_args=(-f "$TARGET/compose.image-lock.json"); fi
   env -i PATH="$PATH" HOME=/root docker compose --project-name ai-stack --env-file "$TARGET/.env" -f "$TARGET/docker-compose.yml" -f "$TARGET/compose.gpu.yml" "${browser_build_args[@]}" "${image_lock_args[@]}" "$@"
 }
-log 'Preparing pinned Paiton images and offline model caches'
+log 'Resolving Paiton images and offline model caches'
 python3 "$SOURCE/scripts/prepare_paiton.py" --root "$TARGET"
 
 install -d -m 0750 data/{grafana,prometheus,openwebui,terminals,searxng,search-gateway}

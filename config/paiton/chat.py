@@ -15,6 +15,10 @@ import gpu
 from runtime import Process, Server, disconnected
 
 
+# Retain compatibility with the last generated Muse override during upgrades.
+BACKEND_MODEL = os.environ.get("PAITON_BACKEND_MODEL", "glimmer")
+
+
 class Scheduler:
     def __init__(self):
         self.engine = Process(8000)
@@ -89,8 +93,8 @@ class Scheduler:
                 self.engine.start()
             self.metrics["cold_starts_total"] += 1
         names = {m["id"] for m in json.loads(self.engine.request("/v1/models"))["data"]}
-        if "glimmer" not in names:
-            raise RuntimeError("Expected glimmer in Paiton /v1/models")
+        if BACKEND_MODEL not in names:
+            raise RuntimeError(f"Expected {BACKEND_MODEL} in Paiton /v1/models")
         self.metrics["load_seconds"] = time.monotonic() - start
         self.transition("ready")
 
@@ -205,8 +209,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, RecursionError):
             return self.send(400, {"error": {"message": "Expected JSON for model Big (max 64 MiB)"}})
-        body["model"] = "glimmer"
-        # Older clients may still send llama.cpp's cache flag. Muse manages
+        body["model"] = BACKEND_MODEL
+        # Older clients may still send llama.cpp's cache flag. Paiton manages
         # prefix caching server-side and its drafter rejects even zero min_p.
         body.pop("cache_prompt", None)
         if body.get("min_p") == 0:
@@ -244,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
             obj = json.loads(data)
         except ValueError:
             return data
-        if isinstance(obj, dict) and obj.get("model") == "glimmer":
+        if isinstance(obj, dict) and obj.get("model") == BACKEND_MODEL:
             obj["model"] = "Big"
             return json.dumps(obj).encode()
         return data

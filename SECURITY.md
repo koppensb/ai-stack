@@ -8,8 +8,13 @@ directory with mode 0700. The private key remains mode 0600.
 
 ## Applying this update
 
-Use the source installer with `--update-files` and review the pinned upstream
-Paiton commit before deployment. Its launcher runs as root at install time.
+Use the source installer with `--update-files`. The default `latest` policy
+trusts the upstream default branch and its model images on each installer run.
+The chat launcher runs only for a dry run under a transient systemd user with
+a private network, private temporary storage, a read-only system and no host
+Docker socket. The installer reads the Qwen Image tag as data. Both model
+downloads use containers with access to the respective cache and optional HF
+token. For reviewed deployments pin an explicit commit with `--paiton-ref`.
 Keep the generated GPU configuration and installed image lock together.
 Retain existing credentials, certificate files and databases. Keep secrets
 out of shell history, logs and support requests.
@@ -155,7 +160,7 @@ Microphone use is allowed for the WebUI origin only; camera/geolocation stay den
 
 After an explicit install/update, `scripts/lock_images.py` records all installed
 image IDs in `compose.image-lock.json`, plus original references, available
-registry digests and the pinned Muse launcher commit in
+registry digests and the selected model and resolved Paiton commit in
 `image-inventory.json`. The lock also overrides `TERMINALS_IMAGE` with the
 pre-pulled worker's repository digest. Neither file contains credentials. Installer runtime commands and systemd load the lock with
 pulling disabled. Manual commands must also include this override to use the lock:

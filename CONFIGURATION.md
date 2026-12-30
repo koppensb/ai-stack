@@ -16,7 +16,7 @@ previous environment, arguments, networks and image.
 | `scripts/compose_settings.py` | Single-line dotenv input and Compose JSON resolution |
 | `scripts/configure_install.py` | Environment upgrades, key validation, signup network, aliases and certificate preparation |
 | `scripts/prepare_webui_models.py` | Install-time cache fill and networkless verification |
-| `scripts/prepare_paiton.py` | Pinned Muse launcher, Qwen image selection, downloads and generated worker definitions |
+| `scripts/prepare_paiton.py` | Paiton revision, chat launcher, Qwen image selection, downloads and generated worker definitions |
 | `scripts/lock_images.py` | Installed image lock and inventory |
 | `scripts/download_models.py --plan` | Offline preview of Paiton models and WebUI cache requirements |
 | `config/openwebui/start.py` | Task prompts, terminal connection, compaction defaults and admin bootstrap |
@@ -28,7 +28,7 @@ previous environment, arguments, networks and image.
 
 ## Template and overrides
 
-`.env.example` lists 43 operator settings. The installer writes `AI_STACK_ROOT`,
+`.env.example` lists 46 operator settings. The installer writes `AI_STACK_ROOT`,
 `ROCM_GFX_TARGETS` and `COMPOSE_FILE` from the deployment path, detected GPU
 and prepared files. Use `--trusted-network` or answer the first installer prompt
 for `BOOTSTRAP_NETWORK`. Deployment assignments must fit on one line. Both
@@ -46,12 +46,15 @@ take precedence over many environment defaults after initialization.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `PAITON_REF` | required | Reviewed 40-character upstream commit, saved by `--paiton-ref` |
+| `PAITON_REF` | `latest` | Default branch HEAD at each install/update, or an explicit commit SHA |
+| `PAITON_CHAT_MODEL` | `muse-glimmer-1.5-30b` | Chat launcher behind Big, also `qwen4-35b-a3b` |
+| `PAITON_CHAT_WEIGHTS` | `4bit-r2` | Muse supports `3bit-r2` and `4bit-r2`. Qwen4 supports `3bit` and `4bit`. |
+| `PAITON_CHAT_VISION` | `true` | Allow image input in Big |
+| `PAITON_CHAT_CONTEXT` | 512000 | Tokens per request. Muse allows 524288 with vision or 1048576 without. |
+| `PAITON_CHAT_PARALLEL` | 4 | Maximum concurrent sequences requested from vLLM |
+| `PAITON_IMAGE_MODEL` | `qwen-image-2.1` | Current generation and editing API backend |
 | `PAITON_IMAGE_PROFILE` | `turbo` | Qwen Image 2.1 variant, `turbo` or `original` |
-| `PAITON_WEIGHTS` | `4bit-r2` | Muse Glimmer 1.5 30B weights, also `3bit-r2` |
-| `PAITON_VISION` | `true` | Enable Muse image inputs for Big |
-| `PAITON_CONTEXT` | 512000 | Maximum sequence length in tokens, up to 524288 with vision or 1048576 without |
-| `PAITON_PARALLEL` | 4 | Maximum concurrent sequences requested from vLLM |
+| `PAITON_IMAGE_VERSION` | `latest` | RDNA4 image from the resolved commit or a specific `vMAJOR.MINOR.PATCH` |
 | `PAITON_SHM_SIZE` | `16gb` | Private shared memory per GPU worker |
 | `PAITON_HANDOFF` | `sleep` | Try vLLM sleep and wake or select `restart` for process teardown |
 | `PAITON_FREE_MIB` | 29440 | Minimum free VRAM before GPU use, 25600 or more for turbo, 29440 or more for original, below 32768 |
@@ -61,17 +64,36 @@ take precedence over many environment defaults after initialization.
 | `IMAGE_SIZE` | `1024x1024` | Generation can also use `2048x2048`. Compose fixes editing at `1024x1024` |
 | `ENABLE_IMAGE_GENERATION`, `ENABLE_IMAGE_EDIT` | `true` | WebUI feature switches applied by the installer |
 
-The installer migrates saved Big parallelism and shared memory when the new keys
-are absent. The public model ID stays `Big` and the worker translates it to
-`glimmer`. Open WebUI receives `PAITON_API_KEY` through `OPENAI_API_KEYS`.
-The chat worker and Prometheus mount `secrets/paiton-api-key.txt` as
-`/run/secrets/paiton_api_key`. The image worker has no access to this file.
+The installer renames the former `PAITON_WEIGHTS`, `PAITON_CONTEXT`,
+`PAITON_VISION` and `PAITON_PARALLEL` settings while keeping saved values.
+Older Big parallelism and shared memory settings are used only if no newer
+setting exists. On migration, a previously required SHA becomes `latest`
+unless you explicitly pass `--paiton-ref`. The resolved SHA and actual image
+references are recorded in `image-inventory.json` after verification.
 
-`prepare_paiton.py` fetches the exact commit, prepares `data/paiton/muse`
-and parses the launcher's offline dry run. The parser accepts cache mounts
-and selected process settings. It constructs isolated worker definitions
-without upstream network, port or privilege requests. Qwen uses the upstream
-`qwen-image21-mxfp4-rdna4-v1.1.0` image and `data/paiton/image`.
+To switch to [Qwen4](https://github.com/Eliovp-BV/paiton-vllm-plugin/tree/main/models/Qwen4-35B-A3B),
+change the following settings together and rerun the installer.
+
+```dotenv
+PAITON_CHAT_MODEL=qwen4-35b-a3b
+PAITON_CHAT_WEIGHTS=4bit
+PAITON_CHAT_CONTEXT=262144
+PAITON_CHAT_PARALLEL=4
+```
+
+Qwen4 accepts 4096 to 262144 tokens with 4-bit weights or up to 499712 with
+3-bit weights and 4 to 16 parallel sequences. Keep WebUI compaction thresholds
+within the selected window. The public model ID stays `Big`. The worker maps
+requests and responses to `glimmer` or `qwen4`. Open WebUI receives
+`PAITON_API_KEY` through `OPENAI_API_KEYS`. The chat worker and Prometheus
+mount `secrets/paiton-api-key.txt` as `/run/secrets/paiton_api_key`.
+
+The installer reads the selected chat launcher's dry run and accepts only
+cache mounts and selected process arguments. It discards upstream network,
+port and privilege settings. It resolves the Qwen Image RDNA4 tag from the
+same commit's image launcher or standalone Docker example. Missing or
+ambiguous tags fail preparation. The chat caches are `data/paiton/muse` and
+`data/paiton/qwen4-35b`. Qwen Image uses `data/paiton/image`.
 `compose.gpu.yml` contains local image IDs, cache binds and launch commands.
 Keep it together with `compose.image-lock.json`. Do not edit generated files.
 `compose.playwright.json` supplies the browser build inputs.
@@ -254,7 +276,7 @@ Open WebUI 0.12.0 shares these parameters with other background tasks, so their
 outputs receive the same cap. Normal chat output limits remain unchanged.
 
 Check the model length and KV cache capacity in `paiton-chat` logs.
-The WebUI summarization thresholds are independent of `PAITON_CONTEXT`.
+The WebUI summarization thresholds are independent of `PAITON_CHAT_CONTEXT`.
 
 Compaction is not a hard overflow guard: a huge new message or tool result can
 overshoot the threshold; very short histories may not have a valid split point.

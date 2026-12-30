@@ -13,6 +13,10 @@ renamed = {
     'LLAMA_CPP_API_KEY': 'PAITON_API_KEY',
     'OPEN_TERMINAL_API_KEY': 'TERMINALS_API_KEY',
     'PAITON_PROFILE': 'PAITON_IMAGE_PROFILE',
+    'PAITON_WEIGHTS': 'PAITON_CHAT_WEIGHTS',
+    'PAITON_CONTEXT': 'PAITON_CHAT_CONTEXT',
+    'PAITON_VISION': 'PAITON_CHAT_VISION',
+    'PAITON_PARALLEL': 'PAITON_CHAT_PARALLEL',
 }
 
 
@@ -107,7 +111,13 @@ if crt.exists():
 # Upgrade the legacy disabled and chat-only profiles to the default image model.
 saved_profile = saved_setting("PAITON_PROFILE")
 profile = os.environ.get("AI_INSTALL_PAITON") or ("turbo" if saved_profile in ("off", "chat") else saved_profile)
-revision = os.environ.get("AI_INSTALL_PAITON_REF") or values["PAITON_REF"]
+# Previous releases required a SHA for every installation. Migrate those
+# mandatory pins once. Explicit pins in the new schema remain available for rollback.
+revision = os.environ.get("AI_INSTALL_PAITON_REF")
+if not revision:
+    revision = (values["PAITON_REF"] or "latest") if "PAITON_CHAT_MODEL" in present_names else "latest"
+    if revision == "latest" and values["PAITON_REF"] not in ("", "latest"):
+        print("Migrating the previous mandatory Paiton commit to latest for installer updates.")
 
 
 def prompt_secret(name, default, empty_action):
@@ -159,12 +169,16 @@ elif 'Small' in default_ids:
     if 'ai-stack-allround' not in default_ids:
         default_ids[default_ids.index('Small')] = 'ai-stack-allround'
     updates['DEFAULT_MODELS'] = ','.join(item for item in default_ids if item != 'Small')
+for old_name, new_name in renamed.items():
+    if new_name.startswith('PAITON_CHAT_') and old_name in present_names:
+        updates[new_name] = saved_setting(old_name)
 # Preserve existing router tuning while renaming its deployment variables.
 for new_name, old_name in (
-    ('PAITON_PARALLEL', 'LLAMA_CPP_PARALLEL'),
+    ('PAITON_CHAT_PARALLEL', 'LLAMA_CPP_PARALLEL'),
     ('PAITON_SHM_SIZE', 'LLAMA_CPP_SHM_SIZE'),
 ):
-    if new_name not in present_names and old_name in values:
+    if new_name not in present_names and old_name in values and not (
+            new_name == 'PAITON_CHAT_PARALLEL' and 'PAITON_PARALLEL' in present_names):
         updates[new_name] = values[old_name]
 # A saved size may be an intentional override, even when it matches an old default.
 updates["BOOTSTRAP_NETWORK"] = network
@@ -244,6 +258,8 @@ for line in original.splitlines():
     if name not in updates:
         # Keep the original template's setup instructions accurate after upgrade.
         if line.lstrip().startswith('#'):
+            if line == '# Supply a reviewed 40-character upstream commit with --paiton-ref.':
+                line = '# Resolve Paiton latest during installation and updates.'
             line = line.replace('config/llama-cpp/api-key.txt', 'secrets/paiton-api-key.txt')
             for previous, current in renamed.items():
                 line = re.sub(rf'\b{previous}\b', current, line)

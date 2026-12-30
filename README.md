@@ -3,7 +3,7 @@
 > This guide covers AMD GPU passthrough on Proxmox VE for an Ubuntu virtual
 > machine and deployment of the Docker-based AI stack in this repository.
 
-**Big** runs Muse Glimmer on [Paiton](https://github.com/Eliovp-BV/paiton-vllm-plugin).
+**Big** runs Muse Glimmer by default or Qwen4-35B-A3B on [Paiton](https://github.com/Eliovp-BV/paiton-vllm-plugin).
 **Allround** uses Big for conversation and Paiton Qwen Image 2.1 for image creation and edits.
 Open WebUI uses the current chat model for background tasks. Open Terminal,
 SearXNG, the search gateway, Playwright, Prometheus and Grafana remain available.
@@ -261,8 +261,7 @@ the GA 7.0 generic kernel and supported Radeon PCI IDs. Run it inside the Ubuntu
 VM after configuring GPU passthrough:
 
 ```bash
-read -r -p 'Reviewed Paiton commit: ' PAITON_REF
-sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --paiton-ref "$PAITON_REF" --install-gpu-driver
+sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --install-gpu-driver
 ```
 
 It installs the selected AMD driver release (default 31.60) from the signed AMD repository, matching kernel
@@ -346,25 +345,24 @@ sudo bash install-gpu-undervolt.sh --reset
 
 # Install the stack
 
-Use a complete checkout outside `/opt/ai-stack`. Choose a reviewed 40-character
-commit from the upstream Paiton repository that contains the Muse Glimmer launcher.
-The installer runs that launcher as root. Use your own address below.
+Use a complete checkout outside `/opt/ai-stack`. The installer resolves the
+current Paiton default branch for both models. Use your own address below.
 
 ```bash
-read -r -p 'Reviewed Paiton commit: ' PAITON_REF
-sudo bash install_ai_stack.sh --host 192.168.1.50 --paiton turbo --paiton-ref "$PAITON_REF"
+sudo bash install_ai_stack.sh --host 192.168.1.50 --paiton turbo
 ```
 
 The installer handles Docker and the AMD Container Toolkit. The manual host setup
-sections below are optional. If you have already tested Paiton with this stack,
-reuse the saved profile and commit by running the following from the new checkout.
+sections below are optional. To refresh Paiton and reuse the saved model settings,
+run the following from the new checkout. Routine boots keep the installed images.
 
 ```bash
 sudo bash install_ai_stack.sh --update-files
 ```
 
-See [INSTALL.md](INSTALL.md) for the first migration from an installation without
-a saved commit, driver preparation, backups and checks.
+See [INSTALL.md](INSTALL.md) for migration from a previously required commit,
+rollback, driver preparation, backups and checks. See [model selection](CONFIGURATION.md#paiton)
+to switch Big between Muse Glimmer and Qwen4.
 
 # Install Docker
 

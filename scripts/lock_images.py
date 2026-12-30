@@ -48,6 +48,8 @@ def main():
         metadata = service.get('labels', {})
         if 'ai-stack.paiton.image' in metadata:
             inventory[name]['requested_image'] = metadata['ai-stack.paiton.image']
+            if 'ai-stack.paiton.model' in metadata:
+                inventory[name]['model'] = metadata['ai-stack.paiton.model']
             if 'ai-stack.paiton.ref' in metadata:
                 inventory[name]['launcher_commit'] = metadata['ai-stack.paiton.ref']
     # Terminals starts its own containers outside Compose. Pin the pre-pulled

@@ -7,15 +7,13 @@ for both Paiton caches, containers, builds and backups.
 
 ## Install or upgrade
 
-Work from the complete source checkout outside `/opt/ai-stack`. Review a
-[paiton-vllm-plugin](https://github.com/Eliovp-BV/paiton-vllm-plugin) revision
-containing `models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh`. The installer
-executes that launcher as root and requires its full lowercase commit SHA.
-Use the revision you tested. A moving branch name is rejected.
+Work from the complete source checkout outside `/opt/ai-stack`. By default each
+install or update fetches the latest commit on the default branch of
+[paiton-vllm-plugin](https://github.com/Eliovp-BV/paiton-vllm-plugin). Both
+workers use the same snapshot. No SHA is required.
 
 ```bash
-read -r -p 'Reviewed Paiton commit: ' PAITON_REF
-sudo bash install_ai_stack.sh --host 192.168.1.50 --paiton turbo --paiton-ref "$PAITON_REF"
+sudo bash install_ai_stack.sh --host 192.168.1.50 --paiton turbo
 ```
 
 Replace the IP with your primary name or address. On the first run without a
@@ -30,14 +28,22 @@ host firewall restricted to your LAN or VPN.
 For an existing installation,
 back up `/opt/ai-stack`, including `.env`, keys, certificates, databases and
 the generated Compose files. Schedule downtime and let current jobs finish.
-If the deployment already has your tested Paiton commit and profile, run
+Run the update from the source checkout.
 
 ```bash
 sudo bash install_ai_stack.sh --update-files
 ```
 
-Otherwise pass `--paiton-ref "$PAITON_REF"` as well. Choose `--paiton original`
-for the original image model or `--paiton turbo` for the faster profile.
+On the first migration from the old chat settings, the installer replaces
+the previously mandatory SHA with `PAITON_REF=latest`. It retains the selected
+weights, context, vision, parallelism and image profile. For a deliberate
+rollback, supply `--paiton-ref` with a full lowercase 40-character commit SHA.
+That explicit pin persists until you pass `--paiton-ref latest`. An explicit
+`PAITON_IMAGE_VERSION` override is independent. Leave it at `latest` to follow
+the selected commit. Normal service restarts never check for updates.
+
+Choose `--paiton original` for the original image model or `--paiton turbo`
+for the faster profile.
 Fresh installations and former `off` or `chat` profiles use `turbo` by default.
 Existing chat clients retain `Big`, `/v1` and
 the deployed model key. Retire any firewall rule for the former port 8444.
@@ -87,10 +93,10 @@ supports hybrid TLS 1.3 key exchange. See [SECURITY.md](SECURITY.md) for handsha
 ## What the installer does
 
 1. Check the host, retain credentials and validate the hardware target,
-   profile, sizes and pinned revision. Deploy the allowlisted files.
-2. Fetch the pinned launcher into a temporary directory. Prepare Muse weights and
-   the Qwen Image cache with the optional HF token. Inspect the offline launcher
-   plan and create `compose.gpu.yml` for two isolated AMD workers.
+   model choices, sizes and version settings. Deploy the allowlisted files.
+2. Resolve one commit in a temporary directory. Inspect the chat launcher in a
+   restricted systemd service. Prepare both caches in the selected container
+   images with the optional HF token and create `compose.gpu.yml` for offline use.
 3. Build WebUI and prepare its persistent model and tokenizer caches. Verify
    the caches without a network, build the matching browser and pull supporting images.
 4. Verify browser isolation and run a PyTorch kernel in each GPU image. Record
@@ -102,7 +108,7 @@ supports hybrid TLS 1.3 key exchange. See [SECURITY.md](SECURITY.md) for handsha
 ## Optional host GPU driver installation
 
 ```bash
-sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --paiton-ref "$PAITON_REF" --install-gpu-driver
+sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 --install-gpu-driver
 ```
 
 Without this flag, an interactive run offers installation when GPU setup is
@@ -152,7 +158,7 @@ for a run without modifying the source:
 
 ```bash
 sudo bash /path/to/ai-stack/install_ai_stack.sh --host 192.168.1.50 \
-  --paiton-ref "$PAITON_REF" --install-gpu-driver --gpu-driver-series 31.70
+  --install-gpu-driver --gpu-driver-series 31.70
 ```
 
 `--gpu-driver-series` selects the release; `--install-gpu-driver` authorizes
@@ -351,7 +357,8 @@ Check the offline plan from the source directory without starting Docker.
 python3 scripts/download_models.py --plan --paiton turbo
 ```
 
-The plan lists Big, the chosen Qwen Image profile and WebUI cache requirements.
+The plan previews Muse by default. Add `--chat-model qwen4-35b-a3b` for Qwen4.
+The preview does not fetch Git or resolve image versions.
 The installer uses `prepare_paiton.py` for both GPU models and
 `prepare_webui_models.py` for the WebUI cache before startup. A failed
 installation has no automatic rollback. Fix the issue and rerun with the
