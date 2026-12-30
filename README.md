@@ -470,7 +470,7 @@ owns the workspace presets. Approve other users and assign terminal access separ
 
 For OpenCode, use the following provider entry in your existing `opencode.json`.
 Set `AI_STACK_API_KEY` in the client environment to the deployment's
-`LLAMA_CPP_API_KEY`. Keep it out of the config file and shell history.
+`PAITON_API_KEY`. Keep it out of the config file and shell history.
 
 ```json
 {
@@ -544,7 +544,7 @@ disabled and no scheduled reset is installed. Access remains restricted to the
 The orchestrator alone mounts the Docker socket (host-level privileges); user
 containers have no socket. The dedicated `ai-stack-terminals` network provides
 outbound access without host-published terminal ports. The existing
-`OPEN_TERMINAL_API_KEY` authenticates WebUI to Terminals; `TERMINALS_VERSION` and
+`TERMINALS_API_KEY` authenticates WebUI to Terminals; `TERMINALS_VERSION` and
 `OPEN_TERMINAL_VERSION` select orchestrator and worker images respectively.
 The installer pulls the configured worker image before starting the stack,
 including with `--no-start`. For templates that select a custom image, pre-pull

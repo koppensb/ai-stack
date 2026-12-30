@@ -47,7 +47,7 @@ take precedence over many environment defaults after initialization.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `PAITON_REF` | required | Reviewed 40-character upstream commit, saved by `--paiton-ref` |
-| `PAITON_PROFILE` | `turbo` | Qwen Image 2.1 variant, `turbo` or `original` |
+| `PAITON_IMAGE_PROFILE` | `turbo` | Qwen Image 2.1 variant, `turbo` or `original` |
 | `PAITON_WEIGHTS` | `4bit-r2` | Muse Glimmer 1.5 30B weights, also `3bit-r2` |
 | `PAITON_VISION` | `true` | Enable Muse image inputs for Big |
 | `PAITON_CONTEXT` | 512000 | Maximum sequence length in tokens, up to 524288 with vision or 1048576 without |
@@ -63,8 +63,9 @@ take precedence over many environment defaults after initialization.
 
 The installer migrates saved Big parallelism and shared memory when the new keys
 are absent. The public model ID stays `Big` and the worker translates it to
-`glimmer`. The API key retains its deployment name `LLAMA_CPP_API_KEY` and path
-`config/llama-cpp/api-key.txt` for compatibility with existing deployments.
+`glimmer`. Open WebUI receives `PAITON_API_KEY` through `OPENAI_API_KEYS`.
+The chat worker and Prometheus mount `secrets/paiton-api-key.txt` as
+`/run/secrets/paiton_api_key`. The image worker has no access to this file.
 
 `prepare_paiton.py` fetches the exact commit, prepares `data/paiton/muse`
 and parses the launcher's offline dry run. The parser accepts cache mounts
@@ -545,7 +546,7 @@ disabled and no scheduled reset is installed. Access remains restricted to the
 The orchestrator alone mounts the Docker socket (host-level privileges); user
 containers have no socket. The dedicated `ai-stack-terminals` network provides
 outbound access without host-published terminal ports. The existing
-`OPEN_TERMINAL_API_KEY` authenticates WebUI to Terminals; `TERMINALS_VERSION` and
+`TERMINALS_API_KEY` authenticates WebUI to Terminals; `TERMINALS_VERSION` and
 `OPEN_TERMINAL_VERSION` select orchestrator and worker images respectively.
 The installer pulls the configured worker image before starting the stack,
 including with `--no-start`. For templates that select a custom image, pre-pull

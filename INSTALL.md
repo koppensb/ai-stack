@@ -244,10 +244,24 @@ a Grafana password and leaves the optional HF token empty. Set a token when
 accessing gated models. Single quotes and line breaks are not supported in
 these credential values.
 
-`LLAMA_CPP_API_KEY` is generated automatically without a prompt when no saved key
+`PAITON_API_KEY` is generated automatically without a prompt when no saved key
 exists. The installer uses 32 random bytes encoded as hex and retains an existing
-key from `.env` or `config/llama-cpp/api-key.txt`. Conflicting saved keys still
-stop installation so the two values can be synchronized.
+key from `.env` or `secrets/paiton-api-key.txt`.
+
+Run the source installer with `--update-files` to migrate these deployment names
+and regenerate the Compose override. No manual renaming is required.
+
+| Previous setting | Current setting | Purpose |
+| --- | --- | --- |
+| `LLAMA_CPP_API_KEY` | `PAITON_API_KEY` | Big API and Prometheus authentication |
+| `OPEN_TERMINAL_API_KEY` | `TERMINALS_API_KEY` | WebUI connection to the Terminals orchestrator |
+| `PAITON_PROFILE` | `PAITON_IMAGE_PROFILE` | Qwen Image variant selected by `--paiton` |
+
+The installer checks both generations of keys and imports the previous
+`config/llama-cpp/api-key.txt` before archiving it in the protected update
+backup. Conflicting saved values stop migration. Update external scripts that
+read the old variable names or file path. Existing clients using the same key
+value keep working.
 
 `--non-interactive` uses saved values or generated defaults without a terminal.
 Credentials are kept in the root-readable `.env`; the shared model API key is also
@@ -369,7 +383,7 @@ workspace directories stay on disk and can be migrated separately.
 The orchestrator alone mounts the Docker socket (host-level privileges); user
 containers have no socket. The dedicated `ai-stack-terminals` network provides
 outbound access without host-published terminal ports. The existing
-`OPEN_TERMINAL_API_KEY` authenticates WebUI to Terminals; `TERMINALS_VERSION` and
+`TERMINALS_API_KEY` authenticates WebUI to Terminals; `TERMINALS_VERSION` and
 `OPEN_TERMINAL_VERSION` select orchestrator and worker images respectively.
 The installer pulls the configured worker image before starting the stack,
 including with `--no-start`. For templates that select a custom image, pre-pull

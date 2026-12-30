@@ -72,8 +72,9 @@ is not a token-revocation operation.
 
 New service keys use cryptographic randomness. The installer rejects known
 examples (recognized by SHA-256 fingerprints), short or excessively repetitive keys; this is a format check, not proof
-of entropy. It checks both model key sources and rotates the obsolete bundled
-example value. Real mismatched keys are rejected rather than guessed. The file
+of entropy. During migration the installer checks the current and previous
+model key names and files and rotates the obsolete bundled example value.
+Conflicting real keys stop the upgrade. The file
 secret, `.env` and managed WebUI provider credentials are kept aligned. External
 API clients must receive a newly rotated model key separately.
 

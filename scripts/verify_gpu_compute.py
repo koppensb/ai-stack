@@ -7,7 +7,7 @@ import torch
 sys.path.insert(0, "/opt/ai-paiton")
 from gpu import free_mib
 
-if "PAITON_PROFILE" in os.environ:
+if "PAITON_IMAGE_PROFILE" in os.environ:
     import base64
     import io
     from PIL import Image

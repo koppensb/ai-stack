@@ -4,6 +4,7 @@
 .env.backup-*
 .env.install-*
 .env.*.local
+/secrets/
 /config/llama-cpp/api-key.txt
 
 # NGINX Certificates (Dynamic / Host-Specific)

@@ -23,4 +23,4 @@ scrape_configs:
       - targets: ["paiton:8000"]
     authorization:
       type: Bearer
-      credentials_file: /run/secrets/llama_cpp_api_key
+      credentials_file: /run/secrets/paiton_api_key

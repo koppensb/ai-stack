@@ -251,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    key = Path("/run/secrets/llama_cpp_api_key").read_bytes().strip()
+    key = Path("/run/secrets/paiton_api_key").read_bytes().strip()
     if not key:
         raise SystemExit("Missing Big API key")
     with Server("/run/ai-api/api.sock", Handler, slots=16) as server:

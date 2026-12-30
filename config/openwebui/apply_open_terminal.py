@@ -12,9 +12,9 @@ TEMPLATE_OWNER = "ai-stack-user-workspace-v1"
 
 
 def terminal_connection():
-    key = os.environ["OPEN_TERMINAL_API_KEY"]
+    key = os.environ["TERMINALS_API_KEY"]
     if not key.strip():
-        raise ValueError("OPEN_TERMINAL_API_KEY must not be empty")
+        raise ValueError("TERMINALS_API_KEY must not be empty")
     return {
         "id": CONNECTION_ID,
         "name": "Open Terminal",

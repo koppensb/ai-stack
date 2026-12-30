@@ -28,9 +28,9 @@ def download_env(values):
 
 
 def validate(values):
-    profile = values["PAITON_PROFILE"]
+    profile = values["PAITON_IMAGE_PROFILE"]
     if profile not in ("turbo", "original"):
-        raise ValueError("PAITON_PROFILE must be turbo or original")
+        raise ValueError("PAITON_IMAGE_PROFILE must be turbo or original")
     if not re.fullmatch("[0-9a-f]{40}", values["PAITON_REF"]):
         raise ValueError("Specify a reviewed 40-character upstream commit with --paiton-ref")
     if values["AMD_VISIBLE_DEVICES"] not in ("0", "all"):
@@ -134,7 +134,7 @@ def worker(root, image, args, entrypoint, volumes, environment, role, values):
             "test": ["CMD", "python3", "/opt/ai-paiton/health.py"],
             "interval": "15s", "timeout": "5s", "retries": 8,
             "start_period": f"{int(values['PAITON_START_SECONDS']) * 2 + 90}s"}
-        service["secrets"] = ["llama_cpp_api_key"]
+        service["secrets"] = ["paiton_api_key"]
         environment["PAITON_HANDOFF"] = values["PAITON_HANDOFF"]
         service["labels"]["ai-stack.paiton.ref"] = values["PAITON_REF"]
     else:
@@ -142,12 +142,12 @@ def worker(root, image, args, entrypoint, volumes, environment, role, values):
             "test": ["CMD", "python3", "/opt/ai-paiton/health.py"],
             "interval": "15s", "timeout": "5s", "retries": 4}
         volumes.append("paiton-image-api:/run/ai-api")
-        environment["PAITON_PROFILE"] = values["PAITON_PROFILE"]
+        environment["PAITON_IMAGE_PROFILE"] = values["PAITON_IMAGE_PROFILE"]
         # Docker resolves the value by name from the client environment.
         env = download_env(values)
         auth = ["--env", "HF_TOKEN"] if "HF_TOKEN" in env else []
         subprocess.run(["docker", "run", "--rm", "--pull", "never", *auth, "-v", volumes[0],
-                        info["Id"], "--model", values["PAITON_PROFILE"], "--download-only"],
+                        info["Id"], "--model", values["PAITON_IMAGE_PROFILE"], "--download-only"],
                        check=True, env=env)
     return service
 
@@ -181,7 +181,7 @@ def configure_timeouts(services, values):
 
 def prepare(root, values):
     validate(values)
-    profile = values["PAITON_PROFILE"]
+    profile = values["PAITON_IMAGE_PROFILE"]
     cache = root / "data/paiton"
     muse = cache / "muse"
     muse.mkdir(parents=True, exist_ok=True)

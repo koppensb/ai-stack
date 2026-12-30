@@ -117,7 +117,7 @@ def parse_request(edit, content_type, body):
 
 
 def model_id():
-    return "paiton-qwen-" + os.environ["PAITON_PROFILE"]
+    return "paiton-qwen-" + os.environ["PAITON_IMAGE_PROFILE"]
 
 
 class Request(BaseHTTPRequestHandler):

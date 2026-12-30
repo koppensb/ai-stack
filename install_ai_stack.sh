@@ -180,7 +180,7 @@ while IFS= read -r file; do
   done
 done < "$MANIFEST"
 # Protect installer-written credentials before validating or updating them.
-for file in .env config/llama-cpp/api-key.txt config/nginx/certs; do
+for file in .env secrets/paiton-api-key.txt config/llama-cpp/api-key.txt config/nginx/certs; do
   [[ "$(realpath -m "$TARGET/$file")" == "$TARGET/$file" ]] || die "Unexpected credential path: $file"
   if [[ "$file" != config/nginx/certs && -e "$TARGET/$file" ]]; then
     [[ -f "$TARGET/$file" && "$(stat -c %h "$TARGET/$file")" == 1 ]] || die "Expected a regular credential file: $file"
@@ -189,7 +189,7 @@ for file in .env config/llama-cpp/api-key.txt config/nginx/certs; do
     if [[ "$file" == .env ]]; then chmod 0600 "$TARGET/$file"; fi
   fi
 done
-install -d -o root -g root -m 0755 "$TARGET/config/llama-cpp"
+install -d -o root -g root -m 0700 "$TARGET/secrets"
 install -d -o root -g root -m 0700 "$TARGET/config/nginx/certs"
 # Validate the pinned revision and saved settings before archiving runtime files.
 if [[ ! -f "$TARGET/.env" ]]; then
@@ -218,6 +218,7 @@ if [[ "$SOURCE" != "$TARGET" ]]; then
       compose.llama-images.yml \
       llama_cpp_rocm.dockerfile \
       comfyui_rocm.dockerfile \
+      config/llama-cpp/api-key.txt \
       config/llama-cpp/models.ini \
       config/llama-metrics-discovery/llama_metrics_discovery.py \
       config/nginx/openwebui-timeout.conf.template \
@@ -289,10 +290,10 @@ chown 65534:65534 data/search-gateway
 # Match the upstream Grafana and Prometheus container UIDs for writable data.
 chown -R 472:0 data/grafana
 chown -R 65534:65534 data/prometheus
-chown root:root .env config/llama-cpp/api-key.txt config/nginx/certs/nginx.key
-chmod 0600 .env config/llama-cpp/api-key.txt config/nginx/certs/nginx.key
+chown root:root .env secrets/paiton-api-key.txt config/nginx/certs/nginx.key
+chmod 0600 .env secrets/paiton-api-key.txt config/nginx/certs/nginx.key
 # Prometheus runs as UID 65534 and must read the same bind-mounted secret.
-setfacl -m u:65534:r config/llama-cpp/api-key.txt
+setfacl -m u:65534:r secrets/paiton-api-key.txt
 compose config --quiet
 
 log 'Building Open WebUI with the pinned Pandoc binary wheel and checking document conversion'

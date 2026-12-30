@@ -29,15 +29,14 @@ def strong_secret(name, value, minimum=32):
     return value
 
 
-def select_llama_key(saved, file_key):
-    # Filter both inputs before comparing; never copy the old example back.
-    saved = "" if is_placeholder(saved) else saved
-    file_key = "" if is_placeholder(file_key) else file_key
-    if saved and file_key and saved != file_key:
-        raise ValueError(".env and api-key.txt contain different keys; synchronize them first")
-    key = strong_secret("LLAMA_CPP_API_KEY", saved or file_key or secrets.token_hex(32))
+def select_paiton_key(*sources):
+    """Reconcile both generations of dotenv and file secrets before writing either."""
+    keys = {value for value in sources if value and not is_placeholder(value)}
+    if len(keys) > 1:
+        raise ValueError("Conflicting Paiton API keys in .env or secret files. Synchronize them before upgrading.")
+    key = strong_secret("PAITON_API_KEY", keys.pop() if keys else secrets.token_hex(32))
     if ";" in key or not key.isascii() or not key.isprintable() or key.strip() != key:
-        raise ValueError("LLAMA_CPP_API_KEY must be printable ASCII without semicolons or surrounding whitespace")
+        raise ValueError("PAITON_API_KEY must be printable ASCII without semicolons or surrounding whitespace")
     return key
 
 

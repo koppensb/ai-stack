@@ -1,13 +1,30 @@
 import datetime, getpass, ipaddress, os, pathlib, re, secrets, shutil, subprocess, tempfile, warnings
 from compose_settings import read_settings
 from prepare_paiton import validate as validate_paiton
-from security_settings import is_placeholder, select_llama_key, strong_secret, grafana_key
+from security_settings import is_placeholder, select_paiton_key, strong_secret, grafana_key
 
 root = pathlib.Path('/opt/ai-stack')
 source = pathlib.Path(os.environ['AI_INSTALL_SOURCE'])
 path = root / '.env'
 original = path.read_text()
 values = read_settings(source/'.env.example', path)
+present_names = set(re.findall(r'^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=', original, re.M))
+renamed = {
+    'LLAMA_CPP_API_KEY': 'PAITON_API_KEY',
+    'OPEN_TERMINAL_API_KEY': 'TERMINALS_API_KEY',
+    'PAITON_PROFILE': 'PAITON_IMAGE_PROFILE',
+}
+
+
+def saved_setting(previous):
+    """A template default must never shadow a saved value under its former name."""
+    current = renamed[previous]
+    legacy = values.get(previous, '')
+    if not legacy:
+        return values[current]
+    if current in present_names and values[current] and values[current] != legacy:
+        raise SystemExit(f"Conflicting {previous} and {current} in .env. Keep only the intended value.")
+    return legacy
 
 
 def trusted_network():
@@ -88,7 +105,7 @@ if crt.exists():
 
 
 # Upgrade the legacy disabled and chat-only profiles to the default image model.
-saved_profile = values["PAITON_PROFILE"]
+saved_profile = saved_setting("PAITON_PROFILE")
 profile = os.environ.get("AI_INSTALL_PAITON") or ("turbo" if saved_profile in ("off", "chat") else saved_profile)
 revision = os.environ.get("AI_INSTALL_PAITON_REF") or values["PAITON_REF"]
 
@@ -105,9 +122,12 @@ def prompt_secret(name, default, empty_action):
         raise SystemExit('A terminal is required for secret prompts. Use --non-interactive for unattended installation.')
     return entered or default
 
-secret = root/'config/llama-cpp/api-key.txt'
-old_key = secret.read_text().strip() if secret.exists() else ''
-key = select_llama_key(values.get('LLAMA_CPP_API_KEY', ''), old_key)
+secret = root/'secrets/paiton-api-key.txt'
+legacy_secret = root/'config/llama-cpp/api-key.txt'
+file_key = secret.read_text().strip() if secret.exists() else ''
+legacy_key = legacy_secret.read_text().strip() if legacy_secret.exists() else ''
+key = select_paiton_key(values['PAITON_API_KEY'], values.get('LLAMA_CPP_API_KEY', ''), file_key, legacy_key)
+terminal_key = saved_setting('OPEN_TERMINAL_API_KEY')
 saved_password = values.get('GRAFANA_ADMIN_PASSWORD', '')
 if is_placeholder(saved_password):
     saved_password = ''
@@ -130,7 +150,6 @@ grafana_secret = grafana_key(root, values.get("GRAFANA_SECRET_KEY", ""))
 # Backfill newly introduced deployment variables without overwriting saved values.
 # Compose parses both files, so quoted values and precedence follow Compose rules.
 template_names = re.findall(r'^([A-Z][A-Z0-9_]*)=', (source/'.env.example').read_text(), re.M)
-present_names = set(re.findall(r'^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=', original, re.M))
 updates = {name: values[name] for name in template_names if name not in present_names}
 # Open WebUI expects comma-separated model IDs. Migrate the former bundled value.
 default_ids = [item.strip() for item in values['DEFAULT_MODELS'].split(',')]
@@ -149,12 +168,12 @@ for new_name, old_name in (
         updates[new_name] = values[old_name]
 # A saved size may be an intentional override, even when it matches an old default.
 updates["BOOTSTRAP_NETWORK"] = network
-updates.update({'PAITON_PROFILE': profile, 'PAITON_REF': revision})
+updates.update({'PAITON_IMAGE_PROFILE': profile, 'PAITON_REF': revision})
 if values.get("COMPOSE_FILE", "") not in ("", "docker-compose.yml", "docker-compose.yml:compose.gpu.yml"):
     raise SystemExit("Review custom COMPOSE_FILE before installing Paiton.")
 updates["COMPOSE_FILE"] = "docker-compose.yml:compose.gpu.yml"
 updates.update({'AI_STACK_ROOT': str(root), 'PUBLIC_IP_OR_DOMAIN': host, 'PUBLIC_ALIAS_ORIGINS': alias_origins,
-           'LLAMA_CPP_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
+           'PAITON_API_KEY': key, 'GRAFANA_ADMIN_PASSWORD': password,
            'GRAFANA_SECRET_KEY': grafana_secret,
            'ROCM_GFX_TARGETS': os.environ['AI_INSTALL_GFX']})
 # Migrate only the exact obsolete bundled image defaults; preserve custom values.
@@ -165,8 +184,7 @@ updates['HF_TOKEN'] = hf_token
 search_secret = values.get('SEARXNG_SECRET', '')
 updates['SEARXNG_SECRET'] = (secrets.token_hex(32)
                             if not search_secret or is_placeholder(search_secret) else search_secret)
-terminal_key = values.get('OPEN_TERMINAL_API_KEY', '')
-updates['OPEN_TERMINAL_API_KEY'] = strong_secret('OPEN_TERMINAL_API_KEY', terminal_key or secrets.token_hex(32))
+updates['TERMINALS_API_KEY'] = strong_secret('TERMINALS_API_KEY', terminal_key or secrets.token_hex(32))
 webui_secret = values.get('WEBUI_SECRET_KEY', '')
 if not webui_secret and (root/'data/openwebui/webui.db').exists():
     raise SystemExit('Existing Open WebUI database: recover and set the original WEBUI_SECRET_KEY before upgrading; it must not be regenerated.')
@@ -207,13 +225,34 @@ if values.get('COMFYUI_URL') == 'http://comfyui:8188':
 # their behavior is fixed by the offline or image API contract.
 retired_keys.update({"WHISPER_MODEL_AUTO_UPDATE", "IMAGE_EDIT_SIZE"})
 retired_keys.difference_update(re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', original))
-lines, seen = [], set()
+
+
+def renamed_reference(match):
+    name = match['name']
+    if name not in renamed:
+        return match[0]
+    return match[0][:-len(name)] + renamed[name]
+
+
+lines, seen, referenced = [], set(), set()
 for line in original.splitlines():
     assignment = re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)
     name = assignment[1] if assignment else None
+    name = renamed.get(name, name)
     if name in retired_keys:
         continue
     if name not in updates:
+        # Keep the original template's setup instructions accurate after upgrade.
+        if line.lstrip().startswith('#'):
+            line = line.replace('config/llama-cpp/api-key.txt', 'secrets/paiton-api-key.txt')
+            for previous, current in renamed.items():
+                line = re.sub(rf'\b{previous}\b', current, line)
+        # Migrate references without expanding single-quoted literals or escaped dollars.
+        if assignment and not line[assignment.end():].lstrip().startswith("'"):
+            rewritten = re.sub(r'\$\$|\$\{?(?P<name>[A-Za-z_][A-Za-z0-9_]*)', renamed_reference, line)
+            if rewritten != line:
+                referenced.add(name)
+                line = rewritten
         lines.append(line)
     elif name not in seen:
         lines.append(f"{name}='{updates[name]}'")
@@ -221,7 +260,8 @@ for line in original.splitlines():
 lines.extend(f"{k}='{v}'" for k,v in updates.items() if k not in seen)
 updated = '\n'.join(lines) + '\n'
 # Retain this marker across interrupted installs until consumers are recreated.
-if old_key and old_key != key:
+previous_key = file_key or legacy_key
+if previous_key and previous_key != key:
     (root/'.installer-recreate-required').touch(mode=0o600)
     print('Model API key rotated. Update external API clients; managed WebUI connections are synchronized at startup.')
 if updated != original:
@@ -237,12 +277,14 @@ if updated != original:
         resolved = read_settings(temporary)
         if any(resolved.get(name) != value for name, value in updates.items()):
             raise SystemExit("Deployment settings changed during Compose serialization. Review dotenv quoting.")
+        if any(resolved.get(name) != values[name] for name in referenced):
+            raise SystemExit("A custom .env reference changed during migration. Review references to renamed settings.")
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
 path.chmod(0o600)
-secret.parent.mkdir(parents=True, exist_ok=True)
-if not secret.exists() or old_key != key:
+secret.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+if not secret.exists() or file_key != key:
     secret.touch(mode=0o600); secret.chmod(0o600); secret.write_text(key + '\n')
 certdir.mkdir(mode=0o700, parents=True, exist_ok=True)
 if not crt.exists():
