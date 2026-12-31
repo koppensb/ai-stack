@@ -50,7 +50,9 @@ gpu_check_selected_driver() {
   if [[ -n "$installed" ]] && gpu_repository_versions | grep -Fx "$installed" >/dev/null; then
     return 0
   fi
-  die "Installed AMDGPU package '${installed:-none/inbox driver}' cannot be verified against requested AMD $GPU_DRIVER_SERIES. No driver was replaced. Refresh the selected signed repository metadata or migrate the driver manually (INSTALL.md)."
+  die "Installed AMDGPU package '${installed:-none/inbox driver}' cannot be verified against requested AMD $GPU_DRIVER_SERIES. No driver was replaced.
+Check 'apt-cache madison amdgpu-dkms' for the exact installed version. After a manual update, select the series from its /amdgpu/SERIES/ubuntu URL with --gpu-driver-series SERIES.
+If the version is missing, check the signed AMD repository for $CODENAME and run 'sudo apt-get update' (see INSTALL.md)."
 }
 
 gpu_find_rocminfo() {
@@ -185,7 +187,6 @@ gpu_register_repository() {
 gpu_prepare() {
   local phase='' boot_id old_boot='' version answer kernel install_driver=1
   gpu_validate_series
-  gpu_check_saved_series
   kernel=$(uname -r)
   boot_id=$(cat /proc/sys/kernel/random/boot_id)
   if [[ -f "$GPU_STATE_DIR/phase" ]]; then
@@ -193,6 +194,7 @@ gpu_prepare() {
     case "$phase" in installing|awaiting-reboot|ready) ;; *) die 'Invalid saved GPU installation phase.' ;; esac
   fi
   if [[ "$phase" == awaiting-reboot ]]; then
+    gpu_check_saved_series
     read -r old_boot < "$GPU_STATE_DIR/boot-id"
     [[ "$boot_id" != "$old_boot" ]] || gpu_reboot_required
     gpu_probe || die "$GPU_PROBLEM Check MOK enrollment/DKMS logs. The reboot marker was retained."
@@ -203,11 +205,18 @@ gpu_prepare() {
     return 0
   fi
   if gpu_probe && [[ "$phase" != installing ]]; then
+    # A completed bootstrap can predate a manual driver change. Only an
+    # explicit selection may supersede it, with fresh verification against APT.
+    if [[ "$phase" != ready || -z "${GPU_DRIVER_SERIES_OVERRIDE:-}" ]]; then
+      gpu_check_saved_series
+    fi
     gpu_check_loaded_module
     gpu_check_selected_driver
     log "Using the existing working AMD GPU driver (selected release: $GPU_DRIVER_SERIES) and rocminfo"
     return 0
   fi
+  # Never use a release override to resume or repair a different installation.
+  gpu_check_saved_series
   printf '%s\n' "$GPU_PROBLEM"
   if systemd-detect-virt --container --quiet; then
     die 'Install the driver on the Ubuntu host/VM, not inside a container.'

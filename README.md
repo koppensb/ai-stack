@@ -270,9 +270,10 @@ remain in the Docker images. Select another supported release with `--gpu-driver
 or change `GPU_DRIVER_SERIES` in `scripts/install_gpu_driver.sh`. A working driver
 is reused only if its package can be verified against the selected release.
 A mismatch stops installation; it does not trigger an automatic upgrade or downgrade.
-See [driver release selection](INSTALL.md#selecting-the-driver-release) for migration.
-Without the flag, an
-interactive installer asks before installing missing GPU packages.
+After a [manual driver update](INSTALL.md#after-a-manual-driver-update), pass the
+new series on each run, even if the previous installation is marked `ready`.
+Without `--install-gpu-driver`, an interactive installer asks before installing
+missing GPU packages.
 
 After driver installation, exit status **20** means: reboot and rerun the same
 command. With Secure Boot, enroll the MOK in the Proxmox VM console during boot.

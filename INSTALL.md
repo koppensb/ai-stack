@@ -182,15 +182,40 @@ inbox, mismatched or unverified driver causes an error instead of silent reuse.
 For a manually prepared matching driver, configure the selected official signed
 repository and refresh its APT metadata so the installed package can be verified.
 
-**Changing the selection does not upgrade or downgrade an existing driver.** For
-an intentional migration, stop GPU workloads, follow AMD's uninstall/install and
-Secure Boot/reboot instructions, and verify the new driver. After completing any
-pending installer operation, archive the old `/var/lib/ai-stack/gpu-driver` state
-and remove/replace the old installer-managed APT source
-`/etc/apt/sources.list.d/ai-stack-amdgpu.list` as part of that maintenance. Rerun
-with the new selection and matching signed repository metadata. Do not clear
-state to bypass a failed DKMS installation or pending reboot. An ordinary
-`--update-files` run never performs driver migration.
+### After a manual driver update
+
+**Changing the selection does not upgrade or downgrade an existing driver.**
+Finish any pending installer operation with the original selection before
+switching releases. Stop GPU workloads and follow AMD's driver migration,
+Secure Boot and reboot instructions. Check for an old installer-managed source
+in `/etc/apt/sources.list.d/ai-stack-amdgpu.list` to avoid mixing releases.
+
+On the Ubuntu host, refresh the signed APT metadata and compare the installed
+version with the repository entries.
+
+```bash
+sudo apt-get update
+dpkg-query -W amdgpu-dkms
+apt-cache madison amdgpu-dkms
+```
+
+For example, AMD publishes `1:7.2.3.31700000-2428518.26.04` in the
+[31.70 Ubuntu repository](https://repo.radeon.com/amdgpu/31.70/ubuntu/pool/main/a/amdgpu-dkms/).
+If the exact version appears under `https://repo.radeon.com/amdgpu/31.70/ubuntu`
+for `resolute/main amd64`, add `--gpu-driver-series 31.70` to your usual command.
+For a stack update, run this from the source checkout.
+
+```bash
+sudo bash install_ai_stack.sh --update-files --gpu-driver-series 31.70
+```
+
+If the entry is missing, check the [AMD 31.70 Ubuntu repository instructions](https://instinct.docs.amd.com/projects/amdgpu-docs/en/docs-31.70.0/install/detailed-install/package-manager/package-manager-ubuntu.html)
+and refresh APT again. A package version alone cannot establish its source.
+
+An explicit release can supersede an older `ready` record for a working driver
+after the GPU, loaded module and repository checks pass. The installer leaves
+the bootstrap record untouched. Repeat the option on subsequent runs.
+Never delete state to bypass a failed DKMS installation or pending reboot.
 
 ### Secure Boot and restart
 
